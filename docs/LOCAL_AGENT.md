@@ -34,7 +34,7 @@ AKY_BRIDGE_TOKEN=<sahibin SQL Editor'den aldığı anahtar>
 |---|---|
 | 401 `TOKEN_INVALID_OR_EXPIRED` | Süre doldu ya da anahtar yanlış. Sahibinden yenisi istenir |
 | 401, başka gövde | Supabase tarafında **Verify JWT** açık kalmış |
-| 404, `X-Schema-Version` başlığı yok | Fonksiyon kurulmamış ya da adı `bridge` değil |
+| 404, `X-Schema-Version` başlığı yok | Fonksiyon kurulmamış ya da adresteki fonksiyon adı yanlış |
 | 503 `DEGRADED` | Köprü veritabanına ulaşamadı |
 
 ## Sınırlar

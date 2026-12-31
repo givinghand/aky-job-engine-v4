@@ -32,6 +32,8 @@ With scoped Bridge credentials provided via environment variables (or Remote Age
 ```bash
 export AKY_BRIDGE_URL="https://<project-ref>.supabase.co/functions/v1/bridge"
 export AKY_BRIDGE_TOKEN="<scoped-dry-run-token>"
+export AKY_OPERATOR_ID="antigravity-cloud-v4"  # the id the token was issued for
+export AKY_MODE="DRY_RUN"
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN doctor
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN status
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN queue --limit 10

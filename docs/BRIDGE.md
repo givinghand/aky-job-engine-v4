@@ -21,6 +21,8 @@ Bulut motoru ile bilgisayarınızdaki ajan arasındaki tek yol. Alanlar: [bridge
 
 ## Durum eşlemesi
 
+Sayılar yanıtın `mode` alanındaki dünyaya aittir. DRY_RUN'da `APPLIED_CONFIRMED` simülasyondur, gerçek başvuru değildir. İkisini yan yana *Manual operation* → `counters` gösterir.
+
 | Köprü | Mevcut kayıt |
 |---|---|
 | `DISCOVERED` | İlan `NORMALIZED`, puan bekliyor |
@@ -40,14 +42,25 @@ Yerel ajanı yazan için: [LOCAL_AGENT.md](LOCAL_AGENT.md).
 
 ## Kurulum
 
-1. Supabase → **Edge Functions → Deploy a new function → Via Editor**, ad `bridge`. [index.ts](../supabase/functions/bridge/index.ts) içeriğini yapıştırıp dağıtın. **Verify JWT** ayarını kapatın: köprü kendi anahtarını denetler. Başka secret gerekmez.
-2. Anahtar: Supabase → **SQL Editor**:
+1. Supabase → **Edge Functions → Deploy a new function → Via Editor**. [index.ts](../supabase/functions/bridge/index.ts) içeriğini yapıştırıp dağıtın, ad `bridge`. Editör kendiliğinden `quick-responder` adını verdiyse o da çalışır, yalnız adres değişir. **Verify JWT** ayarını kapatın: köprü kendi anahtarını denetler. Başka secret gerekmez.
+2. Denetim: *Manual operation* → `bridge-check`. Çalışan ad `READY` der. Sonra `bridge-test`: köprüyü operatörün kendi istemcisiyle, bir saatlik anahtarla dener, işi geri verir, anahtarı iptal eder.
+3. Anahtar: Supabase → **SQL Editor**:
    ```sql
-   select aky.issue_token('pc', '{read,intake}', 24);
+   select aky.issue_token('antigravity-cloud-v4', '{read,intake,claim,write_jd,pack,result}', 24);
    ```
-   Sonuç bir kez görünür ve yalnız yerel ajanın ortam dosyasına yazılır. `{read,intake}` ile ajan yalnız kuyruğu okur ve ilan bırakır: iş alamaz, CV indiremez, sonuç yazamaz. Bunlar için sonra `{read,intake,claim,write_jd,pack,result}` verilir. Süre saat cinsindendir, en çok 744. İptal: `select aky.revoke_tokens('pc');`
-3. Denetim: *Manual operation* → `bridge-check` sonucu `READY` olmalıdır. Sonra ajan `GET /v3/doctor` çağırır, `mode: DRY_RUN` görmelidir.
+   Sonuç bir kez görünür ve doğrudan operatörün gizli ortam ayarına yapıştırılır. Süre saat cinsindendir. Yalnız okuma ve ilan bırakma için `{read,intake}` yeter. `release` ve `heartbeat` ayrı yetki değildir, `claim` ile gelir. İptal: `select aky.revoke_tokens('antigravity-cloud-v4');`
+
+Anahtar yalnız verildiği modda çalışır ve varsayılan DRY_RUN'dır. Köprü LIVE'a alınsa bile DRY_RUN anahtarı 403 `MODE_MISMATCH` alır.
+
+## Operatörün ortam değerleri
+
+| Ad | Değer |
+|---|---|
+| `AKY_BRIDGE_URL` | `https://<proje>.supabase.co/functions/v1/<fonksiyon adı>`, sonunda `/v3` yok |
+| `AKY_BRIDGE_TOKEN` | Yukarıdaki anahtar, gizli |
+| `AKY_OPERATOR_ID` | Anahtarın verildiği ad, `antigravity-cloud-v4`. Farklıysa `claim` 403 `OPERATOR_MISMATCH` döner |
+| `AKY_MODE` | `DRY_RUN`. Yazılmazsa da DRY_RUN. Eski adı `AKY_OPERATOR_MODE` |
 
 Gerçek başvuruların kaydı için `python -m aky_job_engine.cli bridge-mode LIVE --confirm "I APPROVE LIVE RECORDS"` ayrıca gerekir. Bu ayar hiçbir şey göndermez.
 
-Geri alma: Edge Function'ı silin, sonra `supabase/rollback/0008_bridge.sql`.
+Geri alma: Edge Function'ı silin, sonra `supabase/rollback/0011_token_mode.sql` ve `0008_bridge.sql`.

@@ -37,7 +37,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=[OperatorMode.DRY_RUN.value, OperatorMode.LIVE.value],
         default=None,
-        help="Bridge mode (default: AKY_OPERATOR_MODE or DRY_RUN)",
+        help="Bridge mode (default: AKY_MODE or DRY_RUN)",
     )
     parser.add_argument("--operator-id", default=None, help="Operator identifier matching ^[a-z0-9_-]{2,40}$")
     parser.add_argument("--bridge-url", default=None, help="Bridge base URL (default: AKY_BRIDGE_URL)")

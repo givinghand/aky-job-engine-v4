@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 from aky_job_engine import database as db
-from aky_job_engine.pipelines import classify, submit, tailor
+from aky_job_engine.pipelines import bridge_test, classify, submit, tailor
 from aky_job_engine.settings import ROOT
 
 DENO = shutil.which("deno")
@@ -27,6 +27,7 @@ SPEC = yaml.safe_load((ROOT / "docs/bridge.openapi.yaml").read_text(encoding="ut
 
 class Files(BaseHTTPRequestHandler):
     seen: list = []
+    root = None
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -34,6 +35,12 @@ class Files(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps({"signedURL": self.path.removeprefix("/storage/v1") + "?token=t"}).encode())
+
+    def do_GET(self):  # the signed link itself
+        path = self.path.split("?")[0].removeprefix("/storage/v1/object/sign/aky-private/")
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write((Files.root / path).read_bytes())
 
     def log_message(self, *a):
         pass
@@ -51,6 +58,7 @@ def server(conn, settings, tmp_path):
     submit.run(conn, settings)
     token = db.scalar(conn, "select issue_token('pc', '{read,intake,claim,write_jd,pack,result}', 1)")
     conn.commit()
+    Files.root = settings.var_dir / "storage"
     files = HTTPServer(("127.0.0.1", 0), Files)
     threading.Thread(target=files.serve_forever, daemon=True).start()
     with socket.socket() as s:
@@ -79,6 +87,7 @@ def server(conn, settings, tmp_path):
         except urllib.error.URLError:
             assert p.poll() is None, (tmp_path / "log").read_text()
             time.sleep(0.2)
+    call.url = f"http://127.0.0.1:{port}/bridge"
     yield call, tmp_path / "log", token
     p.terminate()
     p.wait(10)
@@ -134,3 +143,29 @@ def test_every_path_of_the_contract_exists():
         f"/v3/jobs/{{id}}/{x}" for x in ("claim", "heartbeat", "jd", "pack", "result", "release")
     }
     assert set(SPEC["paths"]) == want and SPEC["info"]["version"] == "3.0"
+
+
+def test_the_readiness_test_passes_and_leaves_no_trace(server, conn, allow_loopback_httpx):
+    call, log, _ = server
+    out = bridge_test.run(conn, call.url, loopback=True)
+    assert set(out["checks"].values()) == {"PASS"}, out["checks"]
+    assert len(out["checks"]) >= 25
+    assert db.scalar(conn, "select count(*) from job_leases where state <> 'RELEASED'") == 0
+    assert (
+        db.scalar(
+            conn,
+            "select count(*) from api_tokens where operator_id = %s and revoked_at is null",
+            (bridge_test.OPERATOR,),
+        )
+        == 0
+    )
+    assert "aky_" not in json.dumps(out) and "aky_" not in log.read_text()
+    seen = bridge_test.counters(conn)
+    assert seen["mixed"] == {"real_receipt_in_dry_run": 0, "simulated_receipt_in_live": 0}
+    assert "aky_" not in json.dumps(seen)
+
+
+def test_the_readiness_test_refuses_a_live_bridge(conn):
+    conn.execute("update automation_state set bridge_mode = 'LIVE'")
+    with pytest.raises(RuntimeError, match="BRIDGE_IS_NOT_IN_DRY_RUN"):
+        bridge_test.run(conn, "https://p.example")
