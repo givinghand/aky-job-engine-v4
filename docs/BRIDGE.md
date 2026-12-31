@@ -70,12 +70,14 @@ Elle, kısa süreli token hâlâ verilebilir: `select aky.issue_token('pc', '{re
 
 ## Operatörün ortam değerleri
 
+Bulutta yalnız `AKY_SERVICE_SECRET` tanımlanır. Gizli olmayan üç değer [remote_agent_config.yaml](../operators/cloud/remote_agent_config.yaml) dosyasındadır. Ortamda açıkça tanımlanan değer dosyadan önce gelir. Boş değer tanımsız sayılır, baştaki ve sondaki boşluklar silinir.
+
 | Ad | Değer |
 |---|---|
-| `AKY_BRIDGE_URL` | `https://<proje>.supabase.co/functions/v1/<fonksiyon adı>`, sonunda `/v3` yok |
-| `AKY_SERVICE_SECRET` | Yukarıdaki gizli anahtar |
-| `AKY_OPERATOR_ID` | Kimliğin adı, `antigravity-cloud-v4`. Farklıysa 403 `OPERATOR_MISMATCH` |
-| `AKY_MODE` | `DRY_RUN`. Yazılmazsa da DRY_RUN |
+| `AKY_SERVICE_SECRET` | Yukarıdaki gizli anahtar. Yalnız ortamdan okunur, dosyaya yazılmaz |
+| `AKY_BRIDGE_URL` | Dosyadan. Başka bir kurulumda `https://<proje>.supabase.co/functions/v1/<fonksiyon adı>`, sonunda `/v3` yok |
+| `AKY_OPERATOR_ID` | Dosyadan. Kimliğin adıyla aynı olmalı, farklıysa 403 `OPERATOR_MISMATCH` |
+| `AKY_MODE` | Dosyadan. Dosya yalnız `DRY_RUN` diyebilir, başka değer operatörü durdurur |
 
 `AKY_BRIDGE_TOKEN` yalnız elle verilmiş token içindir. İkisi de varsa `AKY_SERVICE_SECRET` geçerlidir.
 

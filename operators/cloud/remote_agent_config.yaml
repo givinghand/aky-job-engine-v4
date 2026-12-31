@@ -5,8 +5,11 @@ runtime: cloud
 target_environment: google_managed_remote_agents
 subscription_tier: google_ai_pro
 
+# A cloud machine needs one variable, the secret AKY_SERVICE_SECRET. What follows is public and is read from here
+# when the machine does not set it. An environment variable that is set always wins.
 defaults:
-  mode: DRY_RUN
+  mode: DRY_RUN # the only value the operator accepts from this file
+  bridge_url: https://pyeswuveihkkkjwmwdwj.supabase.co/functions/v1/quick-responder
   schema_version: "3.0"
   operator_id: antigravity-cloud-v4
   queue_limit: 10

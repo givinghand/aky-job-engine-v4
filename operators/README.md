@@ -27,13 +27,10 @@ uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN syntheti
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN auth-check --platform linkedin
 ```
 
-With scoped Bridge credentials provided via environment variables (or Remote Agents Network Secrets):
+In the cloud set one secret. Address, operator name and mode come from `cloud/remote_agent_config.yaml`; a variable that is set wins over the file.
 
 ```bash
-export AKY_BRIDGE_URL="https://<project-ref>.supabase.co/functions/v1/bridge"
 export AKY_SERVICE_SECRET="<service secret, set once>"  # access tokens are fetched and renewed automatically
-export AKY_OPERATOR_ID="antigravity-cloud-v4"  # the id the token was issued for
-export AKY_MODE="DRY_RUN"
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN doctor
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN status
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN queue --limit 10

@@ -11,6 +11,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 OPERATOR_ID_RE = re.compile(r"^[a-z0-9_-]{2,40}$")
 BRIDGE_TOKEN_RE = re.compile(r"^aky_[0-9a-f]{64}$")
 ALLOWED_SCOPES = frozenset({"read", "intake", "claim", "write_jd", "pack", "result"})
@@ -25,6 +27,21 @@ class OperatorMode(StrEnum):
 class RuntimeTarget(StrEnum):
     CLOUD = "cloud"
     LOCAL = "local"
+
+
+CLOUD_CONFIG = Path(__file__).resolve().parents[1] / "cloud" / "remote_agent_config.yaml"
+
+
+def cloud_defaults(path: Path | None = None) -> dict[str, str]:
+    """The public values of the cloud deployment. Secrets are never read from a file, and LIVE never comes from one."""
+    data = yaml.safe_load((path or CLOUD_CONFIG).read_text(encoding="utf-8"))["defaults"]
+    if data.get("mode") != OperatorMode.DRY_RUN.value:
+        raise ValueError("The deployment file may only say DRY_RUN")
+    return {
+        "AKY_BRIDGE_URL": str(data["bridge_url"]),
+        "AKY_OPERATOR_ID": str(data["operator_id"]),
+        "AKY_MODE": OperatorMode.DRY_RUN.value,
+    }
 
 
 def parse_dotenv_file(path: Path) -> dict[str, str]:
@@ -125,23 +142,25 @@ class OperatorConfig:
         file_env = parse_dotenv_file(dotenv_path) if dotenv_path else {}
 
         def get(name: str, default: str = "") -> str:
-            return os.environ.get(name) or file_env.get(name, default)
+            """Pasted values often bring a space or a line break along. A blank value counts as not set."""
+            return os.environ.get(name, "").strip() or file_env.get(name, "").strip() or default
+
+        public = cloud_defaults() if runtime is RuntimeTarget.CLOUD else {}
 
         named = {v for v in (get("AKY_MODE").upper(), get("AKY_OPERATOR_MODE").upper()) if v}
         if mode is None and len(named) > 1:
             raise ValueError("AKY_MODE and AKY_OPERATOR_MODE disagree")
-        raw_mode = mode.value if mode is not None else (named.pop() if named else "DRY_RUN")
+        raw_mode = mode.value if mode is not None else (named.pop() if named else public.get("AKY_MODE", "DRY_RUN"))
         try:
             resolved_mode = OperatorMode(raw_mode)
         except ValueError as exc:
             raise ValueError(f"Unsupported AKY_MODE: {raw_mode!r}") from exc
 
-        default_id = "cloud-op" if runtime is RuntimeTarget.CLOUD else "local-op"
-        resolved_id = operator_id or get("AKY_OPERATOR_ID", default_id)
-        resolved_url = (bridge_url or get("AKY_BRIDGE_URL", "")).rstrip("/")
-        resolved_token = bridge_token or get("AKY_BRIDGE_TOKEN", "")
+        resolved_id = operator_id or get("AKY_OPERATOR_ID", public.get("AKY_OPERATOR_ID", "local-op"))
+        resolved_url = (bridge_url or get("AKY_BRIDGE_URL", public.get("AKY_BRIDGE_URL", ""))).rstrip("/")
+        resolved_token = (bridge_token or get("AKY_BRIDGE_TOKEN")).strip()
         # A token given in code is a deliberate choice; between the two variables the lasting identity wins.
-        resolved_secret = service_secret or ("" if bridge_token else get("AKY_SERVICE_SECRET", ""))
+        resolved_secret = (service_secret or ("" if bridge_token else get("AKY_SERVICE_SECRET"))).strip()
         raw_scopes = get("AKY_OPERATOR_SCOPES", "")
         scopes = tuple(s.strip() for s in raw_scopes.split(",") if s.strip()) if raw_scopes else DEFAULT_DRY_RUN_SCOPES
         raw_lock_dir = get("AKY_OPERATOR_LOCK_DIR", "")
