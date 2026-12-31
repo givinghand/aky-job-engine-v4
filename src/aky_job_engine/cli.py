@@ -409,6 +409,22 @@ def _bridge_test(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str,
     return {"function": names[0]} | test(conn, address(s.supabase_url, names[0]))
 
 
+def _dashboard(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.gmail import Gmail
+    from .pipelines import dashboard
+
+    if a.action == "revoke":
+        return {"dashboard": dashboard.revoke(conn)}
+    project = dashboard.Project(s, os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip())
+    if a.action == "invite":
+        return {"dashboard": dashboard.invite(conn, s, project, Gmail(), a.repository)}
+    out = dashboard.check(conn, project)
+    print(json.dumps({"dashboard": out}))
+    if out["failed"]:
+        raise RuntimeError("DASHBOARD_CHECK_FAILED")
+    return {"checks": sum(v == "PASS" for v in out.values())}
+
+
 def _counters(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .pipelines import bridge_test
 
@@ -605,6 +621,9 @@ def parser() -> argparse.ArgumentParser:
     cmd("bridge-auth-test", _bridge_test)
     cmd("bridge-batch-test", _bridge_test)
     cmd("counters", _counters)
+    c = cmd("dashboard", _dashboard)
+    c.add_argument("action", choices=["invite", "revoke", "check"])
+    c.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     c = cmd("bridge-mode", _bridge_mode)
     c.add_argument("mode", choices=["DRY_RUN", "LIVE"])
     c.add_argument("--confirm", default="")
@@ -640,7 +659,7 @@ def parser() -> argparse.ArgumentParser:
 # Read-only, or work on another database (the restore drill): neither the work lock nor the active-engine rule applies.
 UNGUARDED = {"report", "motor-status", "doctor", "bridge-check", "counters", "check-profile", "restore"}
 # Commands that never look at the candidate's texts, so they run without fetching the private profile.
-NO_PROFILE = {"motor-status", "backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "bridge-batch-test", "counters",
+NO_PROFILE = {"motor-status", "backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "bridge-batch-test", "counters", "dashboard",
               "init-storage", "upload-profile", "stop", "resume", "receipt", "not-submitted", "set-domain"}  # fmt: skip
 
 

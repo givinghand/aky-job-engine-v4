@@ -6,7 +6,7 @@ Yalnız kod değil, Actions koşularının logları, özetleri ve ekli dosyalar�
 |---|---|---|
 | Depo | Kod, genel ayarlar, testler, uydurma örnek profil | CV, kapak, kariyer bilgisi, cevaplar, hedef firmalar, telefon, e-posta, yedek, anahtar |
 | Koşu kaydı | İş adları, sayılar, kaynak sağlığı, hata kodları, parmak izleri | İlan, şirket, puan, başvuru ve kişi adları |
-| Koşu dosyaları | Yok, hiçbir workflow dosya yüklemez | CV'ler, profil ve yedekler özel `aky-private` kovasında |
+| Koşu dosyaları | Yalnız kontrol panelinin boş kabuğu (`Dashboard`), zaten yayımlanan sayfanın aynısı | CV'ler, profil ve yedekler özel `aky-private` kovasında |
 
 ## Kurallar
 
@@ -14,6 +14,7 @@ Yalnız kod değil, Actions koşularının logları, özetleri ve ekli dosyalar�
 - `queue` ve `alert-shapes` listesi sahibin kendi e-postasına gider, logda yalnız sayı kalır.
 - Dış pull request yalnız CI ve Security çalıştırır. İkisinde de secret yoktur ve izin salt okunurdur. Secret kullanan workflow'lar yalnız zamanlayıcı veya yazma yetkisi olan kişi tarafından başlatılır. `pull_request_target`, `workflow_run` ve kendi sunucunuzda çalışan runner kullanılmaz.
 - Birleştirilen kod üretim yetkisiyle çalışır. Bu yüzden dış katkı ancak satır satır okunduktan sonra birleştirilir.
+- `Dashboard` workflow'u yalnız `main` dalındaki birleştirilmiş kodu yayımlar. Sayfada proje adresi ve herkese açık anahtar vardır, veri yoktur ([DASHBOARD.md](DASHBOARD.md)).
 - `tests/security` bu kuralları her pull request'te denetler.
 
 Public olmuş bir verinin kopyası geri alınamaz. Depoyu yeniden private yapmak bunu çözmez.

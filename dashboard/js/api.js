@@ -1,0 +1,113 @@
+// Session and data. The only place that talks to the network. Data stays in memory; nothing but the session is ever stored.
+import { PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js";
+
+const KEY = "aky-panel-session";
+const IDLE_MS = 30 * 60_000;
+const LINK_SECONDS = 120;
+let session = null;
+let refreshing = null;
+let lastTouch = Date.now();
+
+export class ApiError extends Error {
+  constructor(code, status = 0) { super(code); this.code = code; this.status = status; }
+}
+
+function read() {
+  for (const store of [sessionStorage, localStorage]) {
+    try {
+      const s = JSON.parse(store.getItem(KEY));
+      if (s?.access_token && s.refresh_token) return { ...s, keep: store === localStorage };
+    } catch { /* damaged entry: sign in again */ }
+  }
+  return null;
+}
+function save(answer, keep) {
+  session = { access_token: answer.access_token, refresh_token: answer.refresh_token, expires_at: Date.now() + answer.expires_in * 1000, keep };
+  const { keep: _, ...stored } = session;
+  (keep ? sessionStorage : localStorage).removeItem(KEY);
+  (keep ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(stored));
+}
+function forget() {
+  session = null;
+  sessionStorage.removeItem(KEY);
+  localStorage.removeItem(KEY);
+}
+
+async function call(method, path, body, token) {
+  let r;
+  try {
+    r = await fetch(SUPABASE_URL + path, {
+      method,
+      headers: { apikey: PUBLISHABLE_KEY, "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(20_000),
+    });
+  } catch { throw new ApiError("OFFLINE"); }
+  const text = await r.text();
+  let out = null;
+  try { out = text ? JSON.parse(text) : null; } catch { /* a gateway page, not an answer */ }
+  if (!r.ok) throw new ApiError(out?.error_code || out?.message || `HTTP_${r.status}`, r.status);
+  return out;
+}
+
+export const signedIn = () => Boolean((session = read()));
+export const touch = () => { lastTouch = Date.now(); };
+export const idle = () => signedIn() && !session.keep && Date.now() - lastTouch > IDLE_MS;
+
+export async function signIn(email, password, keep) {
+  save(await call("POST", "/auth/v1/token?grant_type=password", { email, password }), keep);
+  touch();
+}
+
+// First sign-in or a forgotten password: the one-time code of the mailed link opens a session, then the person sets the password.
+export async function acceptInvite(code) {
+  save(await call("POST", "/auth/v1/verify", { token_hash: code, type: "recovery" }), false);
+  touch();
+}
+export async function setPassword(password) {
+  await call("PUT", "/auth/v1/user", { password }, await token());
+}
+
+export async function signOut() {
+  const old = session ?? read();
+  forget();
+  if (old) await call("POST", "/auth/v1/logout?scope=local", undefined, old.access_token).catch(() => {}); // gone here in any case
+}
+
+async function token(force = false) {
+  session = read(); // another tab may have renewed it
+  if (!session) throw new ApiError("SIGNED_OUT", 401);
+  if (!force && session.expires_at - Date.now() > 60_000) return session.access_token;
+  refreshing ??= (async () => {
+    const { refresh_token, keep } = session;
+    try {
+      save(await call("POST", "/auth/v1/token?grant_type=refresh_token", { refresh_token }), keep);
+    } catch (e) {
+      if (e.code === "OFFLINE" || e.status >= 500 || e.status === 429) throw e;
+      forget();
+      throw new ApiError("SIGNED_OUT", 401);
+    } finally { refreshing = null; }
+  })();
+  await refreshing;
+  return session.access_token;
+}
+
+async function withSession(method, path, body) {
+  try {
+    return await call(method, path, body, await token());
+  } catch (e) {
+    if (e.status !== 401 || e.code === "SIGNED_OUT") throw e;
+    return call(method, path, body, await token(true));
+  }
+}
+
+export async function view(name, args = {}) {
+  const { at, data } = await withSession("POST", "/rest/v1/rpc/aky_dashboard", { p_view: name, p_args: args });
+  return { at: new Date(at), data };
+}
+
+export async function fileLink(path) {
+  if (!/^jobs\/\d+\/v\d+\/[A-Za-z0-9_]+\.(pdf|docx)$/.test(path)) throw new ApiError("BAD_PATH");
+  const { signedURL } = await withSession("POST", `/storage/v1/object/sign/aky-private/${path}`, { expiresIn: LINK_SECONDS });
+  return SUPABASE_URL + "/storage/v1" + signedURL;
+}

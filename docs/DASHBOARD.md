@@ -1,0 +1,42 @@
+# Kontrol paneli
+
+Telefon ve bilgisayar için tek sayfa: <https://givinghand.github.io/aky-job-engine-v4/>. Yalnız okur. Motor açmaz, başvuru göndermez, dosya silmez.
+
+| Bölüm | İçerik |
+|---|---|
+| Özet | DRY_RUN veya LIVE, son başarılı çalışma, ilan sayıları, gerçek ve simülasyon başvuruları ayrı sütunlarda, 14 günlük grafik |
+| İlanlar | Arama, filtreler, puan gerekçeleri, başvuru, CV paketi, işlem geçmişi |
+| Müdahale | Senden beklenen işler, Todoist bağlantıları, belirsiz sonuçlar, eksik onaylı cevaplar, firma e-postaları ve yanıtlar |
+| Şirketler | Katalog, kariyer sayfasına erişim, bulunan ilan, hata geçmişi, ilan kaynakları |
+| Motorlar | On motorun istenen ve gerçek durumu, son koşu, sınır, sıradaki çalışma, Antigravity komutu |
+| CV'ler | Paketler, saklama süreleri, depolama, temizleme koşuları, 2 dakikalık belge bağlantısı |
+
+## İlk giriş
+
+*Manual operation* içinden `dashboard-invite` çalışır. `CANDIDATE_EMAIL` adresine tek kullanımlık bir bağlantı gelir, orada şifre belirlenir. Şifre unutulursa aynı işlem yeniden çalıştırılır. Telefonda tarayıcının **Ana ekrana ekle** seçeneği paneli uygulama gibi açar.
+
+- `dashboard-revoke`: bütün açık oturumların erişimini bir sonraki istekte keser. Yeni davet tekrar açar.
+- `dashboard-check`: kilitleri canlı projede dener (anonim, davetsiz, davetli, iptal edilmiş, çıkış yapmış). Uydurma bir hesap açar ve siler.
+
+## Güvenlik
+
+Sayfanın kendisi herkese açıktır ve veri taşımaz. Veri şu kapılardan geçer:
+
+1. Supabase Auth hesabı. `auth.users` üstündeki tetikleyici, davet edilmemiş hiçbir adrese hesap açtırmaz.
+2. `public.aky_dashboard(görünüm, filtre)`: tarayıcının çağırabildiği tek fonksiyon, anonime kapalı. Yalnız okuma yetkisi olan `aky_dashboard` rolüyle çalışır.
+3. Her tabloda satır kuralı. Davetli kullanıcı kimliğini, iptal edilmediğini ve oturumun hâlâ açık olduğunu yeniden sorar.
+4. E-posta adresleri, mektup metinleri, token ve onay tabloları bu role hiç verilmez.
+5. Özel alanda yalnız `jobs/<ilan>/v<sürüm>/` altındaki PDF ve DOCX dosyaları imzalanabilir. Profil ve yedekler imzalanamaz.
+
+Tarayıcıda yalnız oturum saklanır: sekme kapanınca biter, "oturumu açık tut" seçilirse cihazda kalır. İlan, şirket ve CV verisi yalnız bellektedir, uygulama önbelleğine sadece boş kabuk girer. 30 dakika işlem yapılmazsa oturum kapanır. İçerik kuralı (CSP) yabancı betiği ve adresi engeller, metin hiçbir yerde HTML olarak yazılmaz.
+
+**Bilinen sınır:** aynı GitHub hesabının bütün Pages siteleri tek bir tarayıcı kökenini (`<hesap>.github.io`) paylaşır. O hesapta yayımlanan başka bir site, aynı tarayıcıda "oturumu açık tut" ile saklanan oturumu okuyabilir. Güvenmediğiniz bir sayfayı bu hesapta yayımlamayın.
+
+## Yayın
+
+`dashboard/` değişip `main` dalına girince `Dashboard` workflow'u yayımlar. `SUPABASE_PUBLISHABLE_KEY` secret'ı gerekir. `scripts/build_dashboard.py` herkese açık türde olmayan bir anahtarı veya gizli bilgiye benzeyen metni görürse durur. Derleme aracı ve dış kütüphane yoktur.
+
+## Yeni sayfa veya işlem eklemek
+
+- Sayfa: veritabanında yeni bir `panel_*` fonksiyonu ve `aky_dashboard` içinde bir satır, `dashboard/js/views/` altında `{path, title, icon, load, render}`, `app.js` içindeki `PAGES` listesinde bir giriş.
+- Yetkili işlem: okuma kapısı genişletilmez. Ayrı bir fonksiyon yazılır, kendi rolü, `dashboard_allowed()` denetimi, onay metni ve `audit_log` kaydı olur. LIVE geçişi ve gerçek gönderim için sahibin ayrı onayı gerekir.
