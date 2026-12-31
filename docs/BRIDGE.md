@@ -21,6 +21,8 @@ Bulut motoru ile bilgisayarınızdaki ajan arasındaki tek yol. Alanlar: [bridge
 
 ## Durum eşlemesi
 
+Sayılar yanıtın `mode` alanındaki dünyaya aittir. DRY_RUN'da `APPLIED_CONFIRMED` simülasyondur, gerçek başvuru değildir. İkisini yan yana *Manual operation* → `counters` gösterir.
+
 | Köprü | Mevcut kayıt |
 |---|---|
 | `DISCOVERED` | İlan `NORMALIZED`, puan bekliyor |

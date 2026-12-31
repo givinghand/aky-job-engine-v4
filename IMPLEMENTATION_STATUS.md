@@ -18,7 +18,8 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | E-postayla başvuru, firma e-postası | TESTED_DRY_RUN | Gerçek gönderim yapılmadı |
 | Gmail bağlantısı ve okuma | LIVE_VERIFIED | [Gelen kutusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52966798463). Firmaya gönderim yapılmadı |
 | Todoist | TESTED_DRY_RUN | Proje okunuyor, gerçek görev açılmadı |
-| Ortak köprü (SQL ve Edge Function) | TESTED_DRY_RUN | `tests/contract`. Supabase'e kurulmadı |
+| Ortak köprü (SQL ve Edge Function) | LIVE_VERIFIED, yalnız DRY_RUN | 31 Aralık 2026: `quick-responder` adıyla kurulu, [28 canlı denetim](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52976886357) geçti. `intake`, `jd` ve `result` için başarılı yazma yalnız `tests/contract` içinde denendi |
+| Bulut operatörü (`operators/`) | TESTED_DRY_RUN | İstemcisi canlı köprüyle çalıştı. Antigravity ortamından henüz bağlanmadı |
 | Supabase Cron zamanlayıcısı | LIVE_VERIFIED | 31 Aralık 2026: iki ayrı planlı sıra (08:17 ve 13:17 UTC) kendiliğinden başladı ve bitti. Bu depoda: [ilan toplama](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52971930048), [gelen kutusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52972657203), [firma iletişimi, gönderim yok](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52973356864) |
 | Şifreli yedek ve geri yükleme | LIVE_VERIFIED | Yedek alındı, boş veritabanına geri yüklendi, sağlama toplamı tuttu: [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52966877319) |
 | Gerçek başvuru ve gerçek e-posta pilotu | BLOCKED_BY_USER | Sahibin açık onayı gerekir |
