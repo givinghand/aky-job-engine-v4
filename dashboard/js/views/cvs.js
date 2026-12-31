@@ -1,0 +1,48 @@
+import { rows } from "../charts.js";
+import { badge, card, empty, facts, h, note, num, size, table, when, world } from "../ui.js";
+import { label } from "../labels.js";
+
+const LIMIT = 1_000_000_000; // Supabase Free: 1 GB of files
+
+// The links are made only on request and end by themselves after two minutes.
+function opener(p, api) {
+  const there = p.files.filter((f) => f.there), box = h("div", { class: "files" });
+  if (!there.length) return empty(p.delete_state === "DELETED" ? "Dosyalar silindi. Manual operation içindeki cv-restore ile yeniden üretilebilir." : "Dosyalar depoda yok.");
+  const start = h("button", { class: "plain", onclick: async () => {
+    start.disabled = true;
+    try {
+      const links = await Promise.all(there.map(async (f) => [f, await api.fileLink(f.path)]));
+      box.replaceChildren(...links.map(([f, url]) => h("a", { class: "plain", href: url, target: "_blank", rel: "noopener noreferrer" }, `${label(f.kind)}, ${size(f.bytes)}`)), h("small", {}, "Bağlantılar 2 dakika geçerlidir."));
+      setTimeout(() => { start.disabled = false; box.replaceChildren(start); }, 110_000);
+    } catch (e) {
+      start.disabled = false;
+      box.replaceChildren(start, h("small", { class: "error" }, e.code === "OFFLINE" ? "Bağlantı yok." : "Bağlantı oluşturulamadı."));
+    }
+  } }, "Belgeleri aç");
+  box.append(start);
+  return box;
+}
+
+export const packCard = (p, api, title = true) => h("article", { class: "block" },
+  title && h("h3", {}, h("a", { href: `#/ilan/${p.job_id}` }, p.title), h("small", {}, p.company)),
+  h("p", { class: "tags" }, badge(p.delete_state), world(p.world)),
+  facts(["CV sürümü", `${p.master}, paket ${p.version}`], ["Oluşturulma", when(p.created_at)], ["Boyut", size(p.bytes)], ["Arşiv", p.archived_at ? [label(p.archive), ", ", when(p.archived_at)] : label(p.archive)], ["Saklama grubu", label(p.policy)],
+    ["Koruma", p.protected_by ? label(p.protected_by) : p.held ? label("HELD") : "Yok"], ["Beklenen temizleme", p.deleted_at ? ["Silindi, ", when(p.deleted_at)] : p.due_at ? when(p.due_at) : "Planlı değil"], ["Yeniden üretilebilir", p.can_be_made_again ? "Evet" : "Hayır"]),
+  opener(p, api));
+
+export default {
+  path: "cv", title: "CV'ler", icon: "file",
+  load: (api) => api.view("cvs"),
+  render({ data: d }, _args, api) {
+    const t = d.totals, used = d.storage.reduce((n, s) => n + s.bytes, 0);
+    return [
+      h("section", { class: "mode dry" }, h("div", {}, h("strong", {}, d.cleanups[0]?.dry_run === false ? "Silme açık" : "DRY_RUN açık: hiçbir dosya silinmez"), h("p", {}, d.cleanups[0]?.dry_run === false ? "Süresi dolan paketlerin dosyaları silinir." : "Süresi dolan paketler yalnız sayılır."))),
+      card("Paketler", h("div", { class: "tiles" }, [["Üretilen", t.packs_made], ["Dosyası saklanan", t.packs_stored], ["Korunan", t.packs_protected], ["Süresi dolan", t.packs_due], ["Dosyası silinen", t.packs_deleted], ["Arşivlenen", t.packs_archived]].map(([n, v]) => h("div", { class: "tile" }, h("span", {}, n), h("b", {}, num(v)))))),
+      h("div", { class: "two" },
+        card("Depolama", d.storage.length ? [rows(d.storage.map((s) => ({ name: `${label(s.area)} (${num(s.files)})`, value: s.bytes })), size), note(`Toplam ${size(used)}. 1 GB ücretsiz sınıra göre doluluk %${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format((used / LIMIT) * 100)}. Ölçüm: `, when(d.storage[0].measured_at))] : empty("Henüz ölçüm yok.")),
+        card("Saklama süreleri", d.keep_hours ? h("ul", { class: "parts" }, Object.entries(d.keep_hours).map(([k, v]) => h("li", {}, h("span", {}, label(k)), h("b", {}, v < 72 ? `${v} saat` : `${num(v / 24)} gün`)))) : empty("Kayıt yok."), note("Başvurulan paket, arşiv kopyası Gmail'de görüldükten sonra saymaya başlar."))),
+      card("CV paketleri", d.packs.length ? h("div", { class: "grid" }, d.packs.map((p) => packCard(p, api))) : empty("Henüz CV üretilmedi.")),
+      card("Temizleme koşuları", table([{ head: "Zaman", cell: (r) => when(r.started_at) }, { head: "Kip", cell: (r) => (r.dry_run ? "DRY_RUN" : "LIVE") }, { head: "Sonuç", cell: (r) => badge(r.outcome) }, { head: "Süresi dolan paket", num: true, cell: (r) => num(r.due?.packs ?? 0) }, { head: "Silinen dosya", num: true, cell: (r) => num(r.deleted?.files ?? 0) }], d.cleanups, { none: "Temizleme henüz çalışmadı." })),
+    ];
+  },
+};

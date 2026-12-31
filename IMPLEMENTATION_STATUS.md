@@ -33,4 +33,4 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | Supabase Cron zamanlayıcısı | LIVE_VERIFIED | 31 Aralık 2026: iki ayrı planlı sıra (08:17 ve 13:17 UTC) kendiliğinden başladı ve bitti. Bu depoda: [ilan toplama](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52971930048), [gelen kutusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52972657203), [firma iletişimi, gönderim yok](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52973356864) |
 | Şifreli yedek ve geri yükleme | LIVE_VERIFIED | Yedek alındı, boş veritabanına geri yüklendi, sağlama toplamı tuttu: [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52966877319) |
 | Gerçek başvuru ve gerçek e-posta pilotu | BLOCKED_BY_USER | Sahibin açık onayı gerekir |
-| Dashboard | NOT_STARTED | [V4 planı](docs/V4_CLOUD_FIRST_IMPLEMENTATION.md) |
+| Kontrol paneli | TESTED_DRY_RUN | `tests/dashboard`, gerçek tarayıcı ve uydurma proje. [docs/DASHBOARD.md](docs/DASHBOARD.md) |

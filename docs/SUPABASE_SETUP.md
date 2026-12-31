@@ -6,7 +6,7 @@
 
 `approved: true` ile Supabase'de olanlar:
 
-1. `supabase/migrations/` içindeki dosyalar `aky` adlı ayrı bir şema kurar: ilan, puan, başvuru, belge, e-posta kuyruğu ve denetim kaydı tabloları. `public` şemasına dokunulmaz.
+1. `supabase/migrations/` içindeki dosyalar `aky` adlı ayrı bir şema kurar: ilan, puan, başvuru, belge, e-posta kuyruğu ve denetim kaydı tabloları. `public` şemasına yalnız panelin okuma fonksiyonu `aky_dashboard` eklenir.
 2. Her tabloda Row Level Security açılır. `anon` ve `authenticated` rollerine izin verilmez, publishable key ile veri okunamaz. Ayrıca `aky_ingest`, `aky_generate` ve `aky_send` adlı dar yetkili üç grup rolü oluşur.
 3. Belgeler için `aky-private` adlı özel bir Storage kovası açılır.
 4. Zamanlanmış koşular verilerini oraya yazar. `DRY_RUN` açık kalır, başvuru ve e-posta gönderilmez.

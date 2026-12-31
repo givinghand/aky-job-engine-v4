@@ -1,5 +1,11 @@
 # Değişiklikler
 
+## 0.8.0 (2026-12-31)
+
+- Salt okunur kontrol paneli: GitHub Pages, Supabase Auth, telefon ve bilgisayar ([docs/DASHBOARD.md](docs/DASHBOARD.md)). Migration 0016.
+- Davet edilmeyen adrese hesap açılmaz. `dashboard-invite`, `dashboard-revoke`, `dashboard-check` işlemleri.
+- Kaynak ve kariyer sayfası durum değişiklikleri artık geçmişiyle tutulur.
+
 ## 0.7.0 (2026-12-31)
 
 - CV paketlerinin yaşam döngüsü: kayıt, arşiv kopyası, saklama süreleri, otomatik silme, yeniden üretim, ölçüm ([docs/CV_LIFECYCLE.md](docs/CV_LIFECYCLE.md)). Migration 0014.

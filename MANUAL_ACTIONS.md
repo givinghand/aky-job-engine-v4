@@ -38,6 +38,8 @@ GitHub harcama sınırını 0 USD bırakın. Public depoda standart runner dakik
 
 ## 3. Supabase dosya deposu
 
+`SUPABASE_PUBLISHABLE_KEY`: Supabase → **Settings → API Keys → Publishable key**, kontrol paneli için. Ayrıca GitHub'da **Settings → Pages → Source: GitHub Actions**.
+
 `SUPABASE_STORAGE_CREDENTIAL`: Supabase → **Settings → API Keys → Secret key**. Sonra *Manual operation* → `init-storage` özel `aky-private` kovasını açar. Proje adresini motor `DATABASE_URL` içinden bulur, `SUPABASE_URL` gerekmez. Kendi profilinizi yükleme: [docs/PROFILE.md](docs/PROFILE.md).
 
 ## 4. Gmail

@@ -10,7 +10,7 @@ on:
         description: What to do
         type: choice
         required: true
-        options: [doctor, alert-shapes, queue, process, outreach, inbox, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, bridge-test, bridge-auth-test, bridge-batch-test, counters, motor-status, motor-on, motor-off, motor-limit, motor-run, cv-status, cv-check, cv-storage-test, cv-restore, cv-hold, cv-release, cv-archive-again, stop, resume]
+        options: [doctor, alert-shapes, queue, process, outreach, inbox, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, bridge-test, bridge-auth-test, bridge-batch-test, counters, dashboard-invite, dashboard-revoke, dashboard-check, motor-status, motor-on, motor-off, motor-limit, motor-run, cv-status, cv-check, cv-storage-test, cv-restore, cv-hold, cv-release, cv-archive-again, stop, resume]
       id:
         description: Application id (receipt, receipt-seen-by-me, not-submitted), job id (shortlist, reject, cv-restore, cv-hold, cv-release) or company id (set-domain)
         type: string
@@ -43,6 +43,7 @@ jobs:
       SEARCH_AREAS: ${{ vars.SEARCH_AREAS || '' }}
       DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
       SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
       CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
       CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
       DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
@@ -76,6 +77,7 @@ jobs:
             doctor|alert-shapes|process|outreach|inbox|reconcile|stop|resume|queue|bridge-check|bridge-test|bridge-auth-test|bridge-batch-test|counters|check-profile) $cli "$OP" ;;
             cv-status|cv-check|cv-storage-test) $cli cv "${OP#cv-}" ;;
             cv-restore|cv-hold|cv-release|cv-archive-again) $cli cv "${OP#cv-}" --job "$ID" ;;
+            dashboard-invite|dashboard-revoke|dashboard-check) $cli dashboard "${OP#dashboard-}" ;;
             motor-status) $cli motor status ;;
             motor-on|motor-off|motor-run) $cli motor "${OP#motor-}" "$(field motor)" ;;
             motor-limit) $cli motor limit "$(field motor)" --limit "$VALUE" ;;

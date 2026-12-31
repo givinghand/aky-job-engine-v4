@@ -5,6 +5,7 @@ GitHub Actions üzerinde çalışır, durumu PostgreSQL'de (Supabase) tutar. **V
 
 Adayın CV'si, cevapları ve hedefleri bu depoda **yoktur**. Motor onları her koşuda sahibin özel dosya alanından okur ve parmak izini denetler: [docs/PROFILE.md](docs/PROFILE.md). Depodaki `examples/profile` uydurma bir kişidir.
 
+- **Kontrol paneli:** <https://givinghand.github.io/aky-job-engine-v4/>, yalnız sahibin hesabıyla açılır: [docs/DASHBOARD.md](docs/DASHBOARD.md)
 - Kurulum: [MANUAL_ACTIONS.md](MANUAL_ACTIONS.md)
 - Neyin gerçekten çalıştığı: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
 - Herkese açık depoda ne görünür, ne görünmez: [docs/PUBLIC_REPOSITORY.md](docs/PUBLIC_REPOSITORY.md)

@@ -197,21 +197,35 @@ def test_audit_log_is_append_only(conn):
 
 def test_workflows_are_pinned_and_least_privilege():
     files = sorted((ROOT / ".github/workflows").glob("*.yml"))
-    assert len(files) == 10
+    assert len(files) == 11
     for f in files:
         text = f.read_text()
         w = yaml.safe_load(text)
         on = w[True]
         assert not {"pull_request_target", "workflow_run", "issue_comment", "issues"} & set(on), f.name
         assert w["permissions"] == {"contents": "read"}, f.name
+        more = {"pages": "write", "id-token": "write"}  # only the job that publishes the empty dashboard page has this
+        for job in w["jobs"].values():
+            assert job.get("permissions") in ((None, more) if f.name == "dashboard.yml" else (None,)), f.name
         assert "self-hosted" not in text and "secrets: inherit" not in text
-        assert "upload-artifact" not in text, "files of a public run can be downloaded by anyone"
+        assert "upload-artifact" not in text and ("upload-pages" not in text or f.name == "dashboard.yml"), (
+            "files of a public run can be downloaded by anyone"
+        )
         assert not re.search(r"^\s+\w+: \$\{\{ inputs\.(text|title|company|url|id|value)", text, re.M), (
             "env is printed in the log"
         )
-        if {"pull_request", "push"} & set(on):  # what an outside contribution can start holds no credential
+        if f.name == "dashboard.yml":  # publishes merged code only
+            assert set(on) == {"workflow_dispatch", "push"} and on["push"]["branches"] == ["main"]
+            assert w["jobs"]["build"]["if"] == "github.ref == 'refs/heads/main'"
+            assert set(re.findall(r"secrets\.(\w+)", text)) == {"DATABASE_URL", "SUPABASE_PUBLISHABLE_KEY"}
+            ordinary = False
+        else:
+            ordinary = True
+        if ordinary and {"pull_request", "push"} & set(
+            on
+        ):  # what an outside contribution can start holds no credential
             assert "secrets." not in text and "vars." not in text, f.name
-        if "secrets." in text:
+        if ordinary and "secrets." in text:
             assert set(on) <= {"schedule", "workflow_dispatch"}, f.name
         for used in re.findall(r"uses: (\S+)", text):
             assert used.startswith("./") or re.search(r"@[0-9a-f]{40}$", used), used
