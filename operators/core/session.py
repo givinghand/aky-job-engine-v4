@@ -42,14 +42,14 @@ class ServiceSession:
         self._file = session_file
         self._clock = clock
         self._lock = threading.Lock()
-        self._token = ""
+        self._token: str | None = None
         self._renew_at = 0.0
         self._session_id = self._read()
 
     def token(self) -> str:
         with self._lock:
-            if not self._token or self._clock() >= self._renew_at:
-                self._renew()
+            if self._token is None or self._clock() >= self._renew_at:
+                return self._renew()
             return self._token
 
     def renew(self, refused: str) -> None:
@@ -58,7 +58,7 @@ class ServiceSession:
             if self._token == refused:
                 self._renew()
 
-    def _renew(self) -> None:
+    def _renew(self) -> str:
         started = self._clock()  # before the request: a slow answer must not make the token look younger
         grant = self._fetch(self._session_id)
         self._token = grant.access_token
@@ -66,6 +66,7 @@ class ServiceSession:
         if grant.session_id != self._session_id:
             self._session_id = grant.session_id
             self._write()
+        return grant.access_token
 
     def _read(self) -> str | None:
         try:

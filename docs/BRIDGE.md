@@ -43,24 +43,42 @@ Yerel ajanı yazan için: [LOCAL_AGENT.md](LOCAL_AGENT.md).
 ## Kurulum
 
 1. Supabase → **Edge Functions → Deploy a new function → Via Editor**. [index.ts](../supabase/functions/bridge/index.ts) içeriğini yapıştırıp dağıtın, ad `bridge`. Editör kendiliğinden `quick-responder` adını verdiyse o da çalışır, yalnız adres değişir. **Verify JWT** ayarını kapatın: köprü kendi anahtarını denetler. Başka secret gerekmez.
-2. Denetim: *Manual operation* → `bridge-check`. Çalışan ad `READY` der. Sonra `bridge-test`: köprüyü operatörün kendi istemcisiyle, bir saatlik anahtarla dener, işi geri verir, anahtarı iptal eder.
-3. Anahtar: Supabase → **SQL Editor**:
+2. Denetim: *Manual operation* → `bridge-check`. Çalışan ad `READY` der. Sonra `bridge-test`: köprüyü operatörün kendi istemcisiyle, bir saatlik anahtarla dener, işi geri verir, anahtarı iptal eder. `bridge-auth-test` kalıcı kimliği aynı biçimde dener.
+3. Kalıcı kimlik, bir kez: Supabase → **SQL Editor**:
    ```sql
-   select aky.issue_token('antigravity-cloud-v4', '{read,intake,claim,write_jd,pack,result}', 24);
+   select aky.create_service('antigravity-cloud-v4');
    ```
-   Sonuç bir kez görünür ve doğrudan operatörün gizli ortam ayarına yapıştırılır. Süre saat cinsindendir. Yalnız okuma ve ilan bırakma için `{read,intake}` yeter. `release` ve `heartbeat` ayrı yetki değildir, `claim` ile gelir. İptal: `select aky.revoke_tokens('antigravity-cloud-v4');`
+   Gizli anahtar bir kez görünür ve doğrudan operatörün gizli ortam ayarına (`AKY_SERVICE_SECRET`) yapıştırılır. Başka hiçbir yere yazılmaz, veritabanı yalnız özetini tutar.
 
-Anahtar yalnız verildiği modda çalışır ve varsayılan DRY_RUN'dır. Köprü LIVE'a alınsa bile DRY_RUN anahtarı 403 `MODE_MISMATCH` alır.
+## Kalıcı kimlik nasıl çalışır
+
+1. Operatör ilk isteğinden önce gizli anahtarla `POST /v3/token` çağırır, 30 dakikalık bir erişim tokenı alır. Gizli anahtar yalnız bu yolu açar.
+2. Bitmesine beş dakika kala, ya da 401 aldığında, kendisi yeniler. Yenileme aynı oturumda kalır: alınmış iş ve `Idempotency-Key` korunur.
+3. Oturum en çok 24 saat sürer, sonra operatör yenisini kendisi açar. Her yeni makine kendi oturumuyla başlar ve başka makinenin işine dokunamaz.
+4. Token yalnız bellekte durur. Komut satırı, bir komutun aldığı işi sonrakinin sürdürebilmesi için geçici klasöre yalnız oturum numarasını yazar. Gizli anahtar olmadan numara işe yaramaz.
+
+| İş | SQL Editor |
+|---|---|
+| Döndür, eskisi 24 saat daha çalışsın | `select aky.rotate_service('antigravity-cloud-v4');` |
+| Döndür, eskisi hemen ölsün | `select aky.rotate_service('antigravity-cloud-v4', 0);` |
+| Her şeyi hemen durdur | `select aky.revoke_service('antigravity-cloud-v4');` |
+| Daha dar yetkiyle kur | `select aky.create_service('ornek-ad', '{read,intake}');` |
+
+Bir kimlik yalnız DRY_RUN olabilir, veritabanı LIVE değerini kabul etmez. Köprü LIVE'a alınırsa kimlik yetki kazanmaz, 403 `MODE_MISMATCH` ile durur. `release` ve `heartbeat` ayrı yetki değildir, `claim` ile gelir.
+
+Elle, kısa süreli token hâlâ verilebilir: `select aky.issue_token('pc', '{read,intake}', 24);`. İptali: `select aky.revoke_tokens('pc');`
 
 ## Operatörün ortam değerleri
 
 | Ad | Değer |
 |---|---|
 | `AKY_BRIDGE_URL` | `https://<proje>.supabase.co/functions/v1/<fonksiyon adı>`, sonunda `/v3` yok |
-| `AKY_BRIDGE_TOKEN` | Yukarıdaki anahtar, gizli |
-| `AKY_OPERATOR_ID` | Anahtarın verildiği ad, `antigravity-cloud-v4`. Farklıysa `claim` 403 `OPERATOR_MISMATCH` döner |
-| `AKY_MODE` | `DRY_RUN`. Yazılmazsa da DRY_RUN. Eski adı `AKY_OPERATOR_MODE` |
+| `AKY_SERVICE_SECRET` | Yukarıdaki gizli anahtar |
+| `AKY_OPERATOR_ID` | Kimliğin adı, `antigravity-cloud-v4`. Farklıysa 403 `OPERATOR_MISMATCH` |
+| `AKY_MODE` | `DRY_RUN`. Yazılmazsa da DRY_RUN |
+
+`AKY_BRIDGE_TOKEN` yalnız elle verilmiş token içindir. İkisi de varsa `AKY_SERVICE_SECRET` geçerlidir.
 
 Gerçek başvuruların kaydı için `python -m aky_job_engine.cli bridge-mode LIVE --confirm "I APPROVE LIVE RECORDS"` ayrıca gerekir. Bu ayar hiçbir şey göndermez.
 
-Geri alma: Edge Function'ı silin, sonra `supabase/rollback/0011_token_mode.sql` ve `0008_bridge.sql`.
+Geri alma: Edge Function'ı silin, sonra sırayla `supabase/rollback/0012_service_identity.sql`, `0011_token_mode.sql` ve `0008_bridge.sql`.
