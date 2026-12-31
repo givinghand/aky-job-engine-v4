@@ -306,13 +306,13 @@ def test_work_outside_a_batch_keeps_its_old_rule(jobs):
 
 def test_the_way_back(jobs, secret):
     Machine(jobs, secret).open()
-    for name in ("0014_cv_lifecycle", "0013_motors_and_batches"):
+    for name in ("0015_cv_packs_in_use", "0014_cv_lifecycle", "0013_motors_and_batches"):
         jobs.execute((ROOT / f"supabase/rollback/{name}.sql").read_text(encoding="utf-8"))
     jobs.commit()
     m = Machine(jobs, secret)
     assert m.raw(m.token, "GET", "/v3/doctor", {})[0] == 200
     assert m.post("/v3/batches", operator_id="cloud", max_jobs=1)[0] == 404
-    for name in ("0013_motors_and_batches", "0014_cv_lifecycle"):
+    for name in ("0013_motors_and_batches", "0014_cv_lifecycle", "0015_cv_packs_in_use"):
         jobs.execute((ROOT / f"supabase/migrations/{name}.sql").read_text(encoding="utf-8"))
     jobs.commit()
     channels.run(jobs, True)

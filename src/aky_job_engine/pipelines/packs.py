@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ..adapters.storage import Storage
-from ..database import Conn, audit, one
+from ..database import Conn, audit, one, scalar
 from ..settings import Settings
 from . import profile, tailor, validate
 
@@ -67,12 +67,16 @@ def make_again(s: Settings, store: Storage, v: dict[str, Any]) -> tuple[str, tai
 def restore(conn: Conn, s: Settings, store: Storage, variant_id: int) -> str:
     """Puts deleted files back in their old place. Their time to stay starts again."""
     v = one(conn, "select * from cv_variants where id = %s for update", (variant_id,))
-    if v["files_deleted_at"] is None:
+    missing = scalar(conn, "select files_missing from cv_packs where variant_id = %s", (variant_id,))
+    if v["files_deleted_at"] is None and not missing:
         return "FILES_ARE_THERE"
     how, pack = make_again(s, store, v)
     paths = {
         r["kind"]: r["path"]
-        for r in conn.execute("select kind, path from cv_files where variant_id = %s", (variant_id,)).fetchall()
+        for r in conn.execute(
+            "select kind, path from cv_files where variant_id = %s and (deleted_at is not null or missing_since is not null)",
+            (variant_id,),
+        ).fetchall()
     }
     tailor.keep_files(conn, store, variant_id, {k: paths[k] for k in pack.files if k in paths}, pack)
     conn.execute("update cv_variants set files_deleted_at = null, restored_at = now() where id = %s", (variant_id,))

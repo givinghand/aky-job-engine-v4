@@ -149,11 +149,11 @@ def keep_files(conn: Conn, store: Storage, variant_id: int, paths: dict[str, str
         store.put(path, raw, mime)
         conn.execute(
             """insert into cv_files (variant_id, kind, path, sha256, bytes) values (%s,%s,%s,%s,%s) on conflict (variant_id, kind)
-               do update set path = excluded.path, sha256 = excluded.sha256, bytes = excluded.bytes, stored_at = now(), deleted_at = null""",
+               do update set path = excluded.path, sha256 = excluded.sha256, bytes = excluded.bytes, stored_at = now(), deleted_at = null, missing_since = null""",
             (variant_id, kind, path, pack.hashes[kind], len(raw)),
         )
     conn.execute(
-        "update cv_variants set storage_keys = %s, file_hashes = %s where id = %s",
+        "update cv_variants set storage_keys = storage_keys || %s::jsonb, file_hashes = file_hashes || %s::jsonb where id = %s",
         (json.dumps(paths), json.dumps({k: pack.hashes[k] for k in paths}), variant_id),
     )
 

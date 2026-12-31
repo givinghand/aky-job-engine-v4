@@ -96,6 +96,7 @@ def test_the_record_of_a_pack(world):
     assert set(p["file_hashes"]) == {"cv_pdf", "cv_docx", "cover_letter_pdf", "cover_letter_docx"}
     assert (p["application_state"], p["world"], p["archive_state"]) == ("MANUAL_ONLY", "SIMULATED", "NOT_NEEDED")
     assert (p["delete_state"], p["protected_by"], p["due_at"]) == ("PROTECTED", "MANUAL_HANDOFF", None)
+    assert p["policy"] == "IN_USE"
     assert p["files"] == p["files_stored"] == 4 and p["bytes_stored"] > 10_000 and p["can_be_made_again"]
 
 
@@ -441,10 +442,15 @@ def test_packs_from_before_the_rules_are_held_until_released(world):
 
 
 def test_the_migration_holds_what_exists(world):
-    world.conn.execute((ROOT / "supabase/rollback/0014_cv_lifecycle.sql").read_text(encoding="utf-8"))
-    world.conn.execute((ROOT / "supabase/migrations/0014_cv_lifecycle.sql").read_text(encoding="utf-8"))
+    for part in (
+        "rollback/0015_cv_packs_in_use",
+        "rollback/0014_cv_lifecycle",
+        "migrations/0014_cv_lifecycle",
+        "migrations/0015_cv_packs_in_use",
+    ):
+        world.conn.execute((ROOT / f"supabase/{part}.sql").read_text(encoding="utf-8"))
     rows = world.conn.execute("select * from cv_packs").fetchall()
-    assert {r["protected_by"] for r in rows} == {"HELD"} and {r["files_stored"] for r in rows} == {4}
+    assert {r["held_by"] for r in rows} == {"MADE_BEFORE_RETENTION_RULES"} and {r["files_stored"] for r in rows} == {4}
     assert packs.check(world.conn, world.dry, world.store) == {"SAME_FILES": 4}
 
 
@@ -482,3 +488,14 @@ def test_the_storage_test_touches_only_its_own_file(world):
     before = world.store.sizes("")
     assert set(cleanup.storage_test(world.store).values()) == {"PASS"}
     assert world.store.sizes("") == before
+
+
+def test_a_lost_file_is_seen_and_made_again_for_the_archive(world):
+    app = world.apps[0]
+    path = db.scalar(world.conn, "select path from cv_files f join applications a on a.cv_variant_id = f.variant_id where a.id = %s and kind = 'cv_pdf'", (app,))  # fmt: skip
+    world.store.delete(path)
+    out = world.run()
+    assert (out["totals"]["files_stored"], out["totals"]["files_missing"], out["totals"]["files_deleted"]) == (15, 1, 0)
+    world.applied(app)
+    assert world.run()["archive"]["verified"] == 1 and world.pack(app)["files_missing"] == 0
+    assert path in world.files()

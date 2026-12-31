@@ -177,6 +177,7 @@ def health(conn: Conn, s: Settings) -> list[str]:
         "MOTOR_FAILING": "select exists (select 1 from motor_status() where effective = 'FAILING')",
         "BATCH_WAITING_2H": "select exists (select 1 from batches b join motor_runs r on r.id = b.motor_run_id where b.state = 'OPEN' and coalesce(r.finished_at, r.started_at) < now() - interval '2 hours')",
         "CV_ARCHIVE_FAILED": "select exists (select 1 from cv_archives where state = 'FAILED')",
+        "CV_ARCHIVE_LATE": "select exists (select 1 from cv_packs k join applications a on a.id = k.application_id where k.protected_by = 'ARCHIVE_PENDING' and a.updated_at < now() - interval '24 hours')",
         "STORAGE_OVER_80_PERCENT": "select coalesce((select sum(bytes) from (select distinct on (area) bytes from storage_samples order by area, id desc) x), 0) > 800000000",
         "KILL_SWITCH_ON": "select global_state = 'STOPPED' from automation_state",
         "DB_OVER_70_PERCENT": "select pg_database_size(current_database()) > 350000000",

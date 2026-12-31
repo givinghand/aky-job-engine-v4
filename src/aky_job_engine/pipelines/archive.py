@@ -13,14 +13,15 @@ from ..adapters.storage import Storage
 from ..database import Conn, audit
 from ..log import error_code, log
 from ..settings import Settings
+from . import packs
 
 MIME = {"pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 ATTEMPTS = 5
 
 WAITING = """
-select k.variant_id, k.application_id, k.version, k.posting_url, a.receipt_id, j.title, c.legal_name as company
+select k.variant_id, k.files, k.files_stored, k.application_id, k.version, k.posting_url, a.receipt_id, j.title, c.legal_name as company
 from cv_packs k join applications a on a.id = k.application_id join job_postings j on j.id = k.job_id join companies c on c.id = a.company_id
-where k.world = 'REAL' and k.archive_state in ('PENDING','SENDING','SENT') and k.files_stored > 0 order by k.application_id limit %s
+where k.world = 'REAL' and k.archive_state in ('PENDING','SENDING','SENT') order by k.application_id limit %s
 """
 
 
@@ -74,6 +75,8 @@ def run(conn: Conn, s: Settings, store: Storage, mail: Mail | None, limit: int =
                 counts["failed"] += 1
                 continue
             if not found:
+                if r["files_stored"] < r["files"]:  # lost: the same pack is made again, or the reason is written down
+                    packs.restore(conn, s, store, r["variant_id"])
                 files = _files(conn, store, r["variant_id"])
                 conn.execute(
                     "update cv_archives set attempts = attempts + 1, state = 'SENDING' where application_id = %s",

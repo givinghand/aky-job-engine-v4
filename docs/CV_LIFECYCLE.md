@@ -33,6 +33,8 @@ Bir paket, bir ilan için üretilen CV ve ön yazıdır (PDF ve Word, dört dosy
 | `MAIL_IN_PROGRESS` | Firma e-postası gidiyor |
 | `ARCHIVE_PENDING`, `ARCHIVE_FAILED` | Arşiv kopyası görülmedi |
 
+Kaydı olup depoda bulunmayan dosya `files_missing` sayısında görünür, saklanan sayılmaz.
+
 V18, profil ve yedekler motorun erişebildiği yerde değildir: yalnız paketin kendi klasöründeki dosya silinebilir.
 
 `DRY_RUN` açıkken motor silinecekleri sayar (`WOULD_DELETE`) ve hiçbir dosya silmez. `DRY_RUN` kapatılırsa süresi dolan paketler kendiliğinden silinir, ayrı bir anahtar gerekmez. Motor `motor-off` ile tek başına kapanır ([motorlar](MOTORS.md)).

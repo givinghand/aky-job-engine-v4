@@ -80,6 +80,11 @@ def measure(conn: Conn, store: Storage) -> dict[str, Any]:
     for path, r in known.items():
         if path in seen and r["bytes"] != seen[path]:
             conn.execute("update cv_files set bytes = %s where variant_id = %s and kind = %s", (seen[path], r["variant_id"], r["kind"]))  # fmt: skip
+    conn.execute(
+        """update cv_files set missing_since = case when path = any(%s) then null else coalesce(missing_since, now()) end
+           where deleted_at is null""",
+        (list(seen),),
+    )
     conn.commit()
     total = sum(a["bytes"] for a in areas.values())
     return {
@@ -153,7 +158,7 @@ def status(conn: Conn) -> dict[str, Any]:
     return {
         "totals": one(conn, "select * from cv_lifecycle_totals"),
         "packs": conn.execute(
-            """select policy, delete_state, coalesce(protected_by, '') as protected_by, archive_state, count(*) as packs, sum(files_stored)::int as files,
+            """select policy, delete_state, coalesce(protected_by, '') as protected_by, archive_state, count(*) as packs, sum(files_stored)::int as files, sum(files_missing)::int as files_missing,
                  min(due_at)::text as next_due, bool_and(can_be_made_again) as can_be_made_again from cv_packs group by 1, 2, 3, 4 order by 1, 2, 3, 4"""
         ).fetchall(),
         "keep_hours": {
