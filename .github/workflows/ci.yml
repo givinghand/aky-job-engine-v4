@@ -31,3 +31,18 @@ jobs:
       - run: uv run --no-sync mypy
       - run: npm install --global --silent deno@2.9.10 # runs the Edge Function in the contract tests
       - run: uv run --no-sync pytest -q
+  windows-operator:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DRY_RUN: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: '3.12'}
+      - run: python -m pip install -q uv==0.11.32 && uv sync -q --frozen --all-extras
+      - run: uv run --no-sync ruff check operators tests/operators && uv run --no-sync ruff format --check operators tests/operators
+      - run: uv run --no-sync mypy
+      - run: uv run --no-sync pytest -q tests/operators -m "not requires_postgres"
+

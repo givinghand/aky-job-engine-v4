@@ -1,0 +1,62 @@
+# AKY V4 Cloud-First Operator Configuration (Google-managed Remote Agents)
+# Public, non-secret operational blueprint. Never place tokens, keys, or personal data here.
+version: 1
+runtime: cloud
+target_environment: google_managed_remote_agents
+subscription_tier: google_ai_pro
+
+defaults:
+  mode: DRY_RUN
+  schema_version: "3.0"
+  operator_id: cloud-op
+  queue_limit: 10
+  timeout_seconds: 30
+  max_retries: 3
+  required_initial_scopes:
+    - read
+    - intake
+  full_dry_run_scopes:
+    - read
+    - intake
+    - claim
+    - write_jd
+    - pack
+    - result
+
+execution_guarantees:
+  local_machine_required: false
+  local_chrome_required: false
+  powershell_required: false
+  state_model: stateless_per_run
+  authoritative_lock: supabase_job_leases
+  pdf_upload_strategy: in_memory_buffer
+
+secrets_and_credentials:
+  # Supplied exclusively via Remote Agents Environment Variables / Network Secrets.
+  bridge_url_env: AKY_BRIDGE_URL
+  bridge_token_env: AKY_BRIDGE_TOKEN
+  never_commit_patterns:
+    - ".env"
+    - "*.pdf"
+    - "*.docx"
+    - "*.enc"
+
+platform_policy:
+  restricted_manual_handoff:
+    - linkedin
+    - indeed
+    - kariyer.net
+    - glassdoor
+  permitted_test_targets:
+    - synthetic_portal
+  security_gates:
+    bypass_captcha: false
+    bypass_mfa: false
+    on_session_expired: AUTH_REQUIRED
+    isolate_platform_failures: true
+    notify_owner_once_per_platform: true
+
+scheduling:
+  # Scheduled real cloud automations remain disabled in Step 02 (verified in Step 03).
+  enabled: false
+  step_03_only: true
