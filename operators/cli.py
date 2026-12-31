@@ -18,6 +18,7 @@ from operators.core.auth import AuthRegistry
 from operators.core.bridge_client import BridgeError, OperatorBridgeClient
 from operators.core.config import OperatorConfig, OperatorMode, RuntimeTarget
 from operators.core.pdf_upload import generate_synthetic_v18_sized_pdf, prepare_in_memory_pdf
+from operators.core.session import default_session_file
 from operators.core.synthetic_portal import SyntheticPortalServer, SyntheticPortalSubmitter
 from operators.core.workflow import PortalSubmissionRequest
 
@@ -141,6 +142,8 @@ def _config_from_args(args: argparse.Namespace) -> OperatorConfig:
         bridge_url=args.bridge_url,
         dotenv_path=dotenv,
         allow_insecure_loopback=bool(args.allow_loopback),
+        # One command is one process. The session id (no secret) lets the next command keep the lease of this one.
+        session_file=default_session_file(),
     )
 
 

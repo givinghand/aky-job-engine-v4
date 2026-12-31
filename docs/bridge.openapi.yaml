@@ -12,6 +12,39 @@ servers:
 security:
 - token: []
 paths:
+  /v3/token:
+    post:
+      summary: A service secret in, a short-lived access token out. No other path takes the secret.
+      description: >-
+        Without session_id a new session starts (24 hours at most). With it the same session gets another token: leases and
+        idempotency keys stay. 409 SESSION_ENDED means start a new one. Tokens live 30 minutes and earlier ones stay valid until their own end.
+        This path may be repeated without an Idempotency-Key.
+      parameters: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessToken'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
   /v3/doctor:
     get:
       summary: Mode, version, stop flag, time
@@ -450,6 +483,68 @@ components:
       scheme: bearer
       description: aky_ and 64 hex digits, hours to 31 days
   schemas:
+    TokenRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - operator_id
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+        schema_version:
+          type: string
+          enum:
+          - '3.0'
+        operator_id:
+          type: string
+        session_id:
+          type: string
+          format: uuid
+    AccessToken:
+      type: object
+      additionalProperties: false
+      required:
+      - access_token
+      - token_type
+      - expires_in
+      - expires_at
+      - session_id
+      - session_expires_at
+      - operator_id
+      - mode
+      - scopes
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          enum:
+          - Bearer
+        expires_in:
+          type: integer
+        expires_at:
+          type: string
+          format: date-time
+        session_id:
+          type: string
+          format: uuid
+        session_expires_at:
+          type: string
+          format: date-time
+        operator_id:
+          type: string
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+        scopes:
+          type: array
+          items:
+            type: string
     Doctor:
       type: object
       additionalProperties: false

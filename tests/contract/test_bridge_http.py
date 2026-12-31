@@ -139,7 +139,7 @@ def test_the_contract_over_http(server, conn):
 
 
 def test_every_path_of_the_contract_exists():
-    want = {"/v3/doctor", "/v3/queue", "/v3/intake", "/v3/status"} | {
+    want = {"/v3/token", "/v3/doctor", "/v3/queue", "/v3/intake", "/v3/status"} | {
         f"/v3/jobs/{{id}}/{x}" for x in ("claim", "heartbeat", "jd", "pack", "result", "release")
     }
     assert set(SPEC["paths"]) == want and SPEC["info"]["version"] == "3.0"
@@ -169,3 +169,20 @@ def test_the_readiness_test_refuses_a_live_bridge(conn):
     conn.execute("update automation_state set bridge_mode = 'LIVE'")
     with pytest.raises(RuntimeError, match="BRIDGE_IS_NOT_IN_DRY_RUN"):
         bridge_test.run(conn, "https://p.example")
+
+
+def test_a_service_identity_over_http(server, conn, allow_loopback_httpx):
+    call, log, _ = server
+    out = bridge_test.run_auth(conn, call.url, loopback=True)
+    assert set(out["checks"].values()) == {"PASS"}, out["checks"]
+    assert len(out["checks"]) >= 21
+    assert "aky_" not in json.dumps(out) and "aky_" not in log.read_text()
+    secret = db.scalar(conn, "select create_service('cloud')")
+    conn.commit()
+    status, grant = call(
+        "POST", "/v3/token", {"mode": "DRY_RUN", "schema_version": "3.0", "operator_id": "cloud"}, auth=secret
+    )
+    assert status == 200 and 1700 < grant["expires_in"] <= 1800
+    fits("AccessToken", grant)
+    assert db.scalar(conn, "select count(*) from audit_log where safe_metadata::text ~ 'aky_[0-9a-f]'") == 0
+    assert secret not in json.dumps(bridge_test.counters(conn))
