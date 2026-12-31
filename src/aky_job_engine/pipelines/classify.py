@@ -261,4 +261,8 @@ def override(conn: Conn, job_id: int, status: str, actor: str, reason: str) -> N
     audit(conn, "job_postings", job_id, "MANUAL_OVERRIDE", {"status": status}, actor)
     if status == "SHORTLISTED":
         enqueue(conn, "tailor", job_id)
+    else:
+        from .discover import end_applications
+
+        end_applications(conn, job_id)
     conn.commit()

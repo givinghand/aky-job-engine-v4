@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import unicodedata
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -79,23 +81,23 @@ def _input_hash(job: dict[str, Any], s: Settings) -> str:
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
 
 
-def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[str, Any]:
-    """One CV variant per posting text. The same input returns the variant that already exists."""
-    h = _input_hash(job, s)
-    old = conn.execute("select * from cv_variants where job_id = %s and input_hash = %s", (job["id"], h)).fetchone()
-    if old:  # the text went back to an earlier wording: that pack is right again
-        return one(
-            conn, "update cv_variants set job_revision = %s where id = %s returning *", (job["revision"], old["id"])
-        )
-    if len(job["description"] or "") < FULL_TEXT:
-        raise ValueError("FULL_TEXT_NEEDED")  # a title gives no criteria to tailor to
-    family = job["role_family"]
-    req = extract(job["title"], job["description"] or "")
+@dataclass(frozen=True)
+class Pack:
+    files: dict[str, tuple[bytes, str]]  # kind -> content, media type
+    hashes: dict[str, str]
+    content_hash: str
+    report: dict[str, Any]
+    fact_map: list[dict[str, Any]]
+    requirements: dict[str, Any]
+
+
+def render(s: Settings, title: str, company: str, text: str, family: str) -> Pack:
+    """The documents for one posting, in memory. The same input gives the same text and the same PDF."""
+    req = extract(title, text)
     policy = config("policy")
-    title, text = job["title"], job["description"] or ""
     doc = compose.cv(family, req, s, title, text)
-    letter = compose.letter(job["company"], compose.target_title(title), family, req)
-    report = validate.document(doc, letter, title, text, job["company"])
+    letter = compose.letter(company, compose.target_title(title), family, req)
+    report = validate.document(doc, letter, title, text, company)
     want = validate.flat(doc)
     # V18 stays complete, so a long set of posting terms is made to fit by a slightly smaller size, down to 9.5 pt.
     for size, squeeze in ((10, 1.0), (9.8, 0.98), (9.5, 0.96)):
@@ -122,46 +124,105 @@ def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[
         "keyword_coverage": round(len(req.matched) / max(1, len(req.matched) + len(req.gaps)), 3),
     }
     lines = [*doc.impacts, *(b for r in doc.roles for b in r.bullets), *letter]
-    fact_map = [{"text_sha": hashlib.sha256(x.text.encode()).hexdigest()[:16], "fact_ids": x.fact_ids} for x in lines]
-    version = scalar(conn, "select coalesce(max(version), 0) + 1 from cv_variants where job_id = %s", (job["id"],))
-    keys: dict[str, str] = {}
-    hashes: dict[str, str] = {}
+    files = {
+        "cv_pdf": (pdf, PDF),
+        "cv_docx": (c_docx, DOCX),
+        "cover_letter_pdf": (l_pdf, PDF),
+        "cover_letter_docx": (l_docx, DOCX),
+    }
+    return Pack(
+        files=files,
+        hashes={k: hashlib.sha256(raw).hexdigest() for k, (raw, _) in files.items()},
+        content_hash=hashlib.sha256("\n".join([*want, *(x.text for x in letter)]).encode()).hexdigest(),
+        report=report,
+        fact_map=[
+            {"text_sha": hashlib.sha256(x.text.encode()).hexdigest()[:16], "fact_ids": x.fact_ids} for x in lines
+        ],
+        requirements={"matched": req.matched, "gaps": [SKILLS[k][1] for k in req.gaps]},
+    )
+
+
+def keep_files(conn: Conn, store: Storage, variant_id: int, paths: dict[str, str], pack: Pack) -> None:
+    """Stores the files in the private bucket and writes down what lies where."""
+    for kind, path in paths.items():
+        raw, mime = pack.files[kind]
+        store.put(path, raw, mime)
+        conn.execute(
+            """insert into cv_files (variant_id, kind, path, sha256, bytes) values (%s,%s,%s,%s,%s) on conflict (variant_id, kind)
+               do update set path = excluded.path, sha256 = excluded.sha256, bytes = excluded.bytes, stored_at = now(), deleted_at = null""",
+            (variant_id, kind, path, pack.hashes[kind], len(raw)),
+        )
+    conn.execute(
+        "update cv_variants set storage_keys = %s, file_hashes = %s where id = %s",
+        (json.dumps(paths), json.dumps({k: pack.hashes[k] for k in paths}), variant_id),
+    )
+
+
+def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[str, Any]:
+    """One CV variant per posting text. The same input returns the variant that already exists."""
+    h = _input_hash(job, s)
+    old = conn.execute("select * from cv_variants where job_id = %s and input_hash = %s", (job["id"], h)).fetchone()
+    if old:  # the text went back to an earlier wording: that pack is right again
+        if old["files_deleted_at"]:
+            from . import packs
+
+            try:
+                packs.restore(conn, s, store, old["id"])
+            except packs.PackError:  # nobody applied with it, so a new version may take its place
+                conn.execute(
+                    "update cv_variants set input_hash = input_hash || ':replaced' where id = %s", (old["id"],)
+                )
+                old = None
+    if old:
+        return one(
+            conn, "update cv_variants set job_revision = %s where id = %s returning *", (job["revision"], old["id"])
+        )
+    if len(job["description"] or "") < FULL_TEXT:
+        raise ValueError("FULL_TEXT_NEEDED")  # a title gives no criteria to tailor to
+    title, text, family = job["title"], job["description"] or "", job["role_family"]
+    pack = render(s, title, job["company"], text, family)
+    number = scalar(conn, "select coalesce(max(version), 0) + 1 from cv_variants where job_id = %s", (job["id"],))
     name_part = data("writing")["file_name"]
     stem = file_stem(job["company"], compose.target_title(title))
-    for name, raw, mime in (
-        ("cv.pdf", pdf, PDF),
-        ("cv.docx", c_docx, DOCX),
-        ("cover_letter.pdf", l_pdf, PDF),
-        ("cover_letter.docx", l_docx, DOCX),
-    ):
-        kind, ext = name.split(".")
-        shown = stem if kind == "cv" else stem.replace(name_part, f"{name_part}_Cover_Letter", 1)
-        key = f"jobs/{job['id']}/v{version}/{shown}.{ext}"
-        store.put(key, raw, mime)
-        keys[name.replace(".", "_")] = key
-        hashes[name.replace(".", "_")] = hashlib.sha256(raw).hexdigest()
-    gaps = [SKILLS[k][1] for k in req.gaps]
+    paths = {}
+    for kind in pack.files:
+        name, ext = kind.rsplit("_", 1)
+        shown = stem if name == "cv" else stem.replace(name_part, f"{name_part}_Cover_Letter", 1)
+        paths[kind] = f"jobs/{job['id']}/v{number}/{shown}.{ext}"
+    given = {
+        "title": title,
+        "company": job["company"],
+        "text": text,
+        "family": family,
+        "template": TEMPLATE,
+        "rules": version(),
+        "profile_version": os.environ.get("AKY_PROFILE_VERSION", ""),
+        "engine_commit": os.environ.get("GITHUB_SHA", ""),
+    }
     row = one(
         conn,
-        """insert into cv_variants (job_id, version, profile, fact_map, requirements, storage_keys, content_hash, input_hash, ats_validation, passed, job_revision, file_hashes)
+        """insert into cv_variants (job_id, version, profile, fact_map, requirements, content_hash, input_hash, ats_validation, passed, job_revision, master_sha256, build_input)
         values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *""",
         (
             job["id"],
-            version,
+            number,
             family,
-            json.dumps(fact_map),
-            json.dumps({"matched": req.matched, "gaps": gaps}),
-            json.dumps(keys),
-            hashlib.sha256("\n".join([*want, *(x.text for x in letter)]).encode()).hexdigest(),
+            json.dumps(pack.fact_map),
+            json.dumps(pack.requirements),
+            pack.content_hash,
             h,
-            json.dumps(report),
-            report["passed"],
+            json.dumps(pack.report),
+            pack.report["passed"],
             job["revision"],
-            json.dumps(hashes),
+            validate.master_hash(),
+            json.dumps(given),
         ),
     )
-    audit(conn, "cv_variants", row["id"], "CV_BUILT", {"passed": report["passed"], "errors": report["errors"]})
-    return row
+    keep_files(conn, store, row["id"], paths, pack)
+    audit(
+        conn, "cv_variants", row["id"], "CV_BUILT", {"passed": pack.report["passed"], "errors": pack.report["errors"]}
+    )
+    return one(conn, "select * from cv_variants where id = %s", (row["id"],))
 
 
 def company_full(conn: Conn, job: dict[str, Any], dry_run: bool) -> bool:

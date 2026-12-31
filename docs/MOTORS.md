@@ -12,7 +12,7 @@ On motor vardır. Her birinin kendi anahtarı, kendi sınırı ve kendi çalış
 | `browser` | Antigravity | İzinli portallarda toplu form operasyonu | 50 (50) |
 | `outreach` | Outreach | Onaylı başvurudan sonra firmaya tek e-posta | günlük sınır politikadadır |
 | `inbox` | Inbox | İlan uyarıları, yanıtlar ve makbuzlar | yok |
-| `cleanup` | Process | Artık gerekmeyen CV dosyaları | 100 (500) |
+| `cleanup` | Process | CV arşivi, saklama süresi, silme ve ölçüm | 100 (500) |
 | `audit` | Watchdog | Sağlık denetimi ve uyarılar, genel durdurmada da çalışır | yok |
 
 ## İstenen ve gerçek durum
@@ -55,4 +55,4 @@ Operatör yalnız onaylı cevapların adlarını bilir, metinlerini görmez. Zor
 
 ## CV temizleme
 
-Varsayılan olarak yalnız sayar. Silmesi için `CV_CLEANUP_DELETE` değişkeni `true` olmalıdır. Yalnız `jobs/` altındaki üretilmiş dosyalara dokunur: yenisi üretilmiş olanlar (48 saat sonra), kapanmış ilanlar (7 gün sonra), onaylanmış ve belgesi sahibine gitmiş başvurular (en az 48 saat sonra). V18, profil ve kayıtlar kalır.
+Kurallar, süreler ve işlemler [CV_LIFECYCLE.md](CV_LIFECYCLE.md) içindedir. DRY_RUN açıkken hiçbir dosya silinmez.

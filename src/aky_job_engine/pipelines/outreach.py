@@ -18,11 +18,11 @@ from ..security.policy import can_send, limit_float
 from ..settings import Settings, data, limit
 from ..state.idempotency import DefiniteFailure, side_effect
 from ..state.transitions import transition
-from . import company_site, compose, manual
+from . import company_site, compose, manual, packs
 from .discover import key as name_key
 from .requirements import extract
 
-JOIN = """select o.*, a.state as app_state, a.dry_run as app_dry_run, a.receipt_id, a.confirmation_source, cv_by_email_refused(a.company_id) as refused, a.company_id as app_company_id, a.job_id, v.storage_keys,
+JOIN = """select o.*, a.state as app_state, a.dry_run as app_dry_run, a.receipt_id, a.confirmation_source, cv_by_email_refused(a.company_id) as refused, a.company_id as app_company_id, a.job_id, a.cv_variant_id, v.storage_keys,
     ct.company_id as contact_company_id, ct.verification_status, ct.email_hash, ct.confidence, ct.work_email_encrypted,
     c.legal_name as company, s.role_family, s.dimensions->>'country' as country
     from outreach o join applications a on a.id = o.application_id join contacts ct on ct.id = o.contact_id
@@ -246,12 +246,14 @@ def out_key(o: dict[str, Any]) -> str:
     return f"mail:{'dry' if o['dry_run'] else 'live'}:{o['application_id']}:{o['contact_id']}:{o['outreach_kind']}"
 
 
-def _attachments(o: dict[str, Any], s: Settings, given: Storage | None) -> tuple[File, ...]:
+def _attachments(conn: Conn, o: dict[str, Any], s: Settings, given: Storage | None) -> tuple[File, ...]:
     if o["outreach_kind"] != "initial":
         return ()
-    keys = o["storage_keys"] or {}
     try:
         store = given or storage(s)
+        if not (keys := o["storage_keys"]):  # deleted after its time: the same pack is made again
+            packs.restore(conn, s, store, o["cv_variant_id"])
+            keys = scalar(conn, "select storage_keys from cv_variants where id = %s", (o["cv_variant_id"],))
         return tuple(
             (keys[k].rsplit("/", 1)[-1], store.get(keys[k]), "application/pdf") for k in ("cv_pdf", "cover_letter_pdf")
         )
@@ -288,7 +290,7 @@ def send(conn: Conn, s: Settings, mail: Mail | None = None, store: Storage | Non
             out_key(o),
             s.dry_run,
             lambda o=o, to=to, body=body: api.send(  # type: ignore[misc]
-                to, o["subject"], body, out_key(o), o["thread_id"], files=_attachments(o, s, store)
+                to, o["subject"], body, out_key(o), o["thread_id"], files=_attachments(conn, o, s, store)
             ),
         )
         if state == "DONE" and mid:

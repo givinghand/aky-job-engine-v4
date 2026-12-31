@@ -18,6 +18,7 @@ class Storage(Protocol):
     def put(self, key: str, raw: bytes, mime: str) -> None: ...
     def get(self, key: str) -> bytes: ...
     def delete(self, key: str) -> None: ...
+    def sizes(self, folder: str) -> dict[str, int]: ...
 
 
 class LocalStorage:
@@ -40,6 +41,14 @@ class LocalStorage:
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
+
+    def sizes(self, folder: str) -> dict[str, int]:
+        """Every file below the folder with its size. "" is the whole store."""
+        return {
+            p.relative_to(self.root).as_posix(): p.stat().st_size
+            for p in sorted(self._path(folder).rglob("*"))
+            if p.is_file()
+        }
 
 
 class SupabaseStorage:
@@ -74,7 +83,29 @@ class SupabaseStorage:
         return self._call("GET", f"/object/authenticated/{BUCKET}/{key}").content
 
     def delete(self, key: str) -> None:
-        self._call("DELETE", f"/object/{BUCKET}/{key}")
+        """A file that is not there any more counts as deleted."""
+        r = self.client.request("DELETE", f"{self.base}/object/{BUCKET}/{key}", headers=self.headers)
+        if r.status_code >= 400 and not (r.status_code in (400, 404) and "not_found" in r.text.lower()):
+            raise StorageError(f"STORAGE_HTTP_{r.status_code}")
+
+    def sizes(self, folder: str) -> dict[str, int]:
+        out: dict[str, int] = {}
+        todo = [folder.strip("/")]
+        while todo:
+            at, offset = todo.pop(), 0
+            while True:
+                ask = {"prefix": at, "limit": 1000, "offset": offset, "sortBy": {"column": "name", "order": "asc"}}
+                page = self._call("POST", f"/object/list/{BUCKET}", json=ask).json()
+                for x in page:
+                    path = f"{at}/{x['name']}".strip("/")
+                    if x.get("id") is None:  # a folder
+                        todo.append(path)
+                    else:
+                        out[path] = int((x.get("metadata") or {}).get("size") or 0)
+                offset += len(page)
+                if len(page) < 1000:
+                    break
+        return out
 
     def signed_url(self, key: str, seconds: int = 900) -> str:
         path = self._call("POST", f"/object/sign/{BUCKET}/{key}", json={"expiresIn": min(seconds, 3600)}).json()[

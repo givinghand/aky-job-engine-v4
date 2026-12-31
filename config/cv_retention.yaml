@@ -1,0 +1,10 @@
+# How long the generated files of a CV pack stay in the private bucket. The clock never runs for a pack that somebody
+# may still need: open application, manual handoff, question to the owner, unknown result, missing archive copy.
+# The V18 master, the profile and the backups are not covered by any rule here: the motor cannot reach them.
+keep:
+  APPLIED: {hours: 48}     # after the real application is confirmed AND its copy was seen in the owner's mailbox. At least 48
+  SIMULATED: {days: 7}     # after a DRY_RUN application was confirmed
+  CANCELLED: {days: 7}     # after the posting closed or the owner rejected it
+  REPLACED: {days: 2}      # after a newer version of the pack was made, if the old one was never used
+  UNUSED: {days: 14}       # made, but no application ever used it
+storage_limit_bytes: 1000000000   # Supabase Free: 1 GB for the organisation

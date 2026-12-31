@@ -94,6 +94,20 @@ def fetch(store: Storage, folder: Path) -> dict[str, Any]:
     return manifest
 
 
+def fetch_version(store: Storage, version: str, folder: Path) -> None:
+    """An earlier profile. The bucket keeps every version, and a version is the fingerprint of the list of its files."""
+    top = f"profile/{version}/"
+    files = {k.removeprefix(top): store.get(k) for k in store.sizes(top)}
+    listed = {n: sha(raw) for n, raw in sorted(files.items())}
+    if not files or sha(json.dumps(listed, sort_keys=True).encode())[:16] != version:
+        raise ProfileError("PROFILE_VERSION_DAMAGED")
+    for name, raw in files.items():
+        if NAME.fullmatch(name) and not name.startswith("archive/"):
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+
+
 def verify_lock(folder: Path) -> None:
     """The master CV text and its cover are the ones the owner locked. Their hashes stand in config/profile_lock.yaml."""
     from .validate import master_hash
@@ -117,6 +131,7 @@ def activate(s: Settings, store: Storage | None = None) -> dict[str, Any] | None
     atexit.register(shutil.rmtree, folder, ignore_errors=True)
     manifest = fetch(store, folder)
     os.environ["AKY_PROFILE_DIR"] = str(folder)
+    os.environ["AKY_PROFILE_VERSION"] = str(manifest["version"])
     verify_lock(folder)
     return manifest
 

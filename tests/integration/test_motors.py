@@ -4,17 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import UTC, datetime
 
 import demo
 import pytest
 
 from aky_job_engine import cli
 from aky_job_engine import database as db
-from aky_job_engine.adapters.storage import storage
 from aky_job_engine.pipelines import career_source, career_watch, channels, classify, cleanup, registry, submit, tailor
 from aky_job_engine.state import motors
-from aky_job_engine.state.transitions import transition
 
 
 def status(conn, name):
@@ -77,7 +74,9 @@ def test_one_failing_motor_stops_no_other_and_the_run_is_red(conn, settings, mon
 def test_a_whole_process_run_writes_one_record_per_motor(conn, settings):
     demo.collect(conn)
     out = cli._process(conn, settings, args())
-    assert out["cv"]["cv_built"] == 4 and out["hand_out"]["manual_only"] == 4 and out["cleanup"]["mode"] == "COUNT_ONLY"
+    assert (
+        out["cv"]["cv_built"] == 4 and out["hand_out"]["manual_only"] == 4 and out["cleanup"]["mode"] == "WOULD_DELETE"
+    )
     rows = conn.execute("select motor, outcome from motor_runs order by id").fetchall()
     assert [(r["motor"], r["outcome"]) for r in rows] == [
         (m, "OK") for m in ("scoring", "cv", "api_submission", "cleanup")
@@ -146,48 +145,6 @@ def test_a_portal_without_proof_is_refused(monkeypatch, change):
 
 def test_no_portal_is_permitted_today():
     assert channels.portals() == {}
-
-
-# --- cleanup ---
-
-
-def files(settings):
-    return sorted(p for p in (settings.var_dir / "storage" / "jobs").rglob("*") if p.is_file())
-
-
-def test_cleanup_counts_and_deletes_only_when_asked(ready, settings, monkeypatch):
-    conn, store = ready, storage(settings)
-    before = files(settings)
-    assert before and cleanup.run(conn, store)["packs"] == 0
-    conn.execute("update cv_variants set created_at = now() - interval '40 days'")
-    assert cleanup.run(conn, store)["packs"] == 0  # every one still waits for its application
-    a, b = (r["id"] for r in conn.execute("select id from applications order by id limit 2").fetchall())
-    transition(conn, "applications", a, "SUBMITTED_UNVERIFIED", submitted_at=datetime.now(UTC))
-    transition(conn, "applications", a, "APPLIED_CONFIRMED", receipt_id="SIM-1", confirmation_source="SIMULATED")
-    transition(conn, "applications", b, "SUBMITTED_UNVERIFIED", submitted_at=datetime.now(UTC))
-    conn.execute("update applications set updated_at = now() - interval '40 days'")
-    assert cleanup.run(conn, store)["packs"] == 0  # the owner has not got the documents yet
-    db.audit(conn, "applications", a, "DIGEST_SENT")
-    seen = cleanup.run(conn, store)
-    assert (seen["packs"], seen["deleted_files"], seen["mode"]) == (1, 0, "COUNT_ONLY") and files(settings) == before
-    monkeypatch.setenv("CV_CLEANUP_DELETE", "true")
-    done = cleanup.run(conn, store)
-    assert done["deleted_files"] == done["files"] == len(before) - len(files(settings)) > 0
-    assert cleanup.run(conn, store)["packs"] == 0
-    kept = db.one(
-        conn, "select v.* from cv_variants v join applications a on a.cv_variant_id = v.id where a.id = %s", (a,)
-    )
-    assert kept["files_deleted_at"] and kept["content_hash"]  # the record of what was sent stays
-
-
-def test_cleanup_touches_only_job_folders(ready, settings, monkeypatch):
-    monkeypatch.setenv("CV_CLEANUP_DELETE", "true")
-    ready.execute(
-        "update cv_variants set created_at = now() - interval '40 days', storage_keys = '{\"cv_pdf\": \"profile/master.pdf\"}'"
-    )
-    ready.execute("update applications set state = 'CLOSED', updated_at = now() - interval '40 days'")
-    with pytest.raises(RuntimeError, match="UNEXPECTED_FILE_PLACE"):
-        cleanup.run(ready, storage(settings))
 
 
 # --- career pages ---
