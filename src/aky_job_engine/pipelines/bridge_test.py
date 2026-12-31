@@ -204,7 +204,7 @@ def run_auth(conn: Conn, url: str, client: httpx.Client | None = None, loopback:
 
     def age_tokens() -> None:
         conn.execute(
-            """update access_tokens set expires_at = now() - interval '1 second' where session_id in (select s.id from service_sessions s
+            """update access_tokens set expires_at = now() - interval '1 second' where expires_at > now() and session_id in (select s.id from service_sessions s
                join service_credentials c on c.id = s.credential_id where c.operator_id = %s)""",
             (name,),
         )
@@ -227,6 +227,13 @@ def run_auth(conn: Conn, url: str, client: httpx.Client | None = None, loopback:
         good = doctor.get("operator_id") == name and doctor.get("mode") == "DRY_RUN"
         results["identity, mode and scopes"] = "PASS" if good and set(doctor["scopes"]) == {"read", "claim"} else "FAIL"
         expect("second machine at the same time", "OK", second.doctor)
+
+        if not loopback:
+            # Only the secret is given. Address and name come from the deployment file: the bridge knows the secret
+            # and refuses because the file names another machine, the real one.
+            alone = OperatorBridgeClient(OperatorConfig.from_env(service_secret=f" {secret}\n"), client=web)
+            results["address and name from the file"] = "PASS" if alone.config.bridge_url == url else "FAIL"
+            expect("secret alone reaches the bridge", "OPERATOR_MISMATCH", alone.doctor)
 
         bare = OperatorBridgeClient(OperatorConfig(url, secret, operator_id=name, allow_insecure_loopback=loopback), client=web)  # fmt: skip
         expect("the secret is no access token", "TOKEN_INVALID_OR_EXPIRED", bare.doctor)
