@@ -9,7 +9,7 @@ Adayın CV'si, cevapları ve hedefleri bu depoda **yoktur**. Motor onları her k
 - Neyin gerçekten çalıştığı: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
 - Herkese açık depoda ne görünür, ne görünmez: [docs/PUBLIC_REPOSITORY.md](docs/PUBLIC_REPOSITORY.md)
 - Günlük kullanım ve sorun giderme: [OPERATIONS.md](OPERATIONS.md)
-- [Mimari](docs/ARCHITECTURE.md), [motorlar](docs/MOTORS.md), [CV kuralları](docs/CV_RULES.md), [portal matrisi](docs/PROVIDER_MATRIX.md), [sınırlar](docs/ASSUMPTIONS_AND_LIMITS.md), [güvenlik](SECURITY.md), [maliyet](COST_MODEL.md), [yedek](docs/BACKUP_RECOVERY.md), [V4 planı](docs/V4_CLOUD_FIRST_IMPLEMENTATION.md)
+- [Mimari](docs/ARCHITECTURE.md), [motorlar](docs/MOTORS.md), [CV yaşam döngüsü](docs/CV_LIFECYCLE.md), [CV kuralları](docs/CV_RULES.md), [portal matrisi](docs/PROVIDER_MATRIX.md), [sınırlar](docs/ASSUMPTIONS_AND_LIMITS.md), [güvenlik](SECURITY.md), [maliyet](COST_MODEL.md), [yedek](docs/BACKUP_RECOVERY.md), [V4 planı](docs/V4_CLOUD_FIRST_IMPLEMENTATION.md)
 
 ## Yerelde çalıştırma
 

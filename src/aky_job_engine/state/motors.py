@@ -33,7 +33,7 @@ MOTORS: dict[str, Motor] = {
     "browser": Motor("Antigravity tarayıcı operasyonu", "Antigravity", "İzinli portallarda toplu form operasyonu", 50, 50),
     "outreach": Motor("Firma iletişimi", "outreach", "Onaylı başvurudan sonra firmaya tek e-posta"),
     "inbox": Motor("Gelen kutusu", "inbox", "İlan uyarıları, yanıtlar ve makbuzlar"),
-    "cleanup": Motor("CV temizleme", "process", "Artık gerekmeyen CV dosyaları", 100, 500),
+    "cleanup": Motor("CV temizleme", "process", "CV arşivi, saklama süresi, silme ve ölçüm", 100, 500),
     "audit": Motor("Sistem denetimi", "watchdog", "Sağlık denetimi ve uyarılar"),
 }  # fmt: skip
 

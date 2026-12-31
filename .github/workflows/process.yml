@@ -30,7 +30,6 @@ jobs:
       CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
       CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-      CV_CLEANUP_DELETE: ${{ vars.CV_CLEANUP_DELETE || 'false' }}
       APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'true' }}
       TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}

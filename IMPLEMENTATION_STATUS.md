@@ -25,7 +25,10 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | Tarayıcı sürücüsü | TESTED_DRY_RUN | Gerçek Chrome, yapay portal, 10 başvuru: `python -m operators.cli rehearsal`. İzinli gerçek portal yok |
 | Başvuru kanalları, soru devri | TESTED_DRY_RUN | `tests/integration/test_motors.py`, `tests/contract/test_batches.py` |
 | Şirket kariyer sayfası takibi | LIVE_VERIFIED | İlk 6 sayfadan 4'ü okundu, 2'si hata verdi: [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53010332906) |
-| CV temizleme | TESTED_DRY_RUN | Canlıda yalnız sayar, silecek dosya bulmadı |
+| CV yaşam döngüsü: kayıt, politika, ölçüm | LIVE_VERIFIED, yalnız DRY_RUN | 31 Aralık 2026: [motor koşusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53017566146), silinen dosya 0 |
+| Özel alanda silme | LIVE_VERIFIED, uydurma tek dosyayla | [Yazma, silme, tekrar silme](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53016425078). Gerçek paket silinmedi |
+| CV'nin yeniden üretimi | LIVE_VERIFIED | Canlıdaki 6 paketin metni aynı, 2'sinin PDF'si bayt bayt aynı: [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53016508069) |
+| Başvuru sonrası arşiv e-postası | TESTED_DRY_RUN | Gerçek başvuru olmadığı için Gmail ile denenmedi |
 | Bulut operatörü (`operators/`) | TESTED_DRY_RUN | İstemcisi canlı köprüyle çalıştı. Antigravity ortamından henüz bağlanmadı |
 | Supabase Cron zamanlayıcısı | LIVE_VERIFIED | 31 Aralık 2026: iki ayrı planlı sıra (08:17 ve 13:17 UTC) kendiliğinden başladı ve bitti. Bu depoda: [ilan toplama](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52971930048), [gelen kutusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52972657203), [firma iletişimi, gönderim yok](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52973356864) |
 | Şifreli yedek ve geri yükleme | LIVE_VERIFIED | Yedek alındı, boş veritabanına geri yüklendi, sağlama toplamı tuttu: [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52966877319) |

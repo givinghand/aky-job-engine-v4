@@ -1,5 +1,11 @@
 # Değişiklikler
 
+## 0.7.0 (2026-12-31)
+
+- CV paketlerinin yaşam döngüsü: kayıt, arşiv kopyası, saklama süreleri, otomatik silme, yeniden üretim, ölçüm ([docs/CV_LIFECYCLE.md](docs/CV_LIFECYCLE.md)). Migration 0014.
+- `CV_CLEANUP_DELETE` kalktı. DRY_RUN açıkken hiçbir dosya silinmez. Eski paketler sahibi bırakana kadar tutulur.
+- Sahibinin elediği ilanın açık başvurusu da kapanır.
+
 ## 0.6.0 (2026-12-31)
 
 - On motor, her biri kendi anahtarı, sınırı ve çalışma kaydıyla ([docs/MOTORS.md](docs/MOTORS.md)). Migration 0013.

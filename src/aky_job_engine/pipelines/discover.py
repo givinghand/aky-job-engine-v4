@@ -189,6 +189,17 @@ def store(conn: Conn, p: Posting, keep_text: bool = False, origin: str = "SOURCE
     return "duplicate" if twin else "new"
 
 
+def end_applications(conn: Conn, job_id: int) -> None:
+    """The posting is gone or rejected. Someone may be applying right now: that result still has to find its application."""
+    conn.execute(
+        """update applications set state = 'CLOSED', updated_at = now() where job_id = %s and state in
+           ('TAILORING','DOCUMENTS_READY','DOCUMENTS_FAILED','WAITING_USER_ANSWER','SUBMIT_READY','MANUAL_ONLY')
+           and not exists (select 1 from job_leases l where l.job_id = applications.job_id and l.state in ('ACTIVE','UNCERTAIN'))""",
+        (job_id,),
+    )
+    conn.execute("update manual_actions set resolved_at = now() where job_id = %s and resolved_at is null", (job_id,))
+
+
 def close_missing(conn: Conn, source_id: str, batch: Batch) -> int:
     ids = [p.external_id for p in batch.postings if p.external_id]
     if not batch.complete or not ids:  # an empty board looks the same as a broken one, so it closes nothing
@@ -199,15 +210,7 @@ def close_missing(conn: Conn, source_id: str, batch: Batch) -> int:
         (source_id, ids),
     ).fetchall()
     for r in rows:
-        conn.execute(
-            """update applications set state = 'CLOSED', updated_at = now() where job_id = %s and state in
-               ('TAILORING','DOCUMENTS_READY','DOCUMENTS_FAILED','WAITING_USER_ANSWER','SUBMIT_READY','MANUAL_ONLY')
-               and not exists (select 1 from job_leases l where l.job_id = applications.job_id and l.state in ('ACTIVE','UNCERTAIN'))""",
-            (r["id"],),  # someone may be applying right now: the result still has to find its application
-        )
-        conn.execute(
-            "update manual_actions set resolved_at = now() where job_id = %s and resolved_at is null", (r["id"],)
-        )
+        end_applications(conn, r["id"])
         audit(conn, "job_postings", r["id"], "CLOSED_AT_SOURCE")
     return len(rows)
 

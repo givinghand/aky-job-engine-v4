@@ -112,6 +112,11 @@ def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
             "send": outreach.send(conn, s, mailer(s)),
         }
 
+    def tidy(most: int) -> dict[str, Any]:
+        from .adapters.gmail import Gmail, configured
+
+        return cleanup.run(conn, s, storage(s), most, Gmail() if configured() else None)
+
     return {
         "discovery": lambda n: collect(False, getattr(a, "max_items", None) or n),
         "career_pages": lambda n: {"boards": collect(True, getattr(a, "max_items", None) or 800), "pages": career_watch.run(conn, n)},
@@ -120,7 +125,7 @@ def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
         "api_submission": lambda n: submit.submit_ready(conn, s, limit=n),
         "outreach": write_mail,
         "inbox": read_mail,
-        "cleanup": lambda n: cleanup.run(conn, storage(s), n),
+        "cleanup": tidy,
         "audit": lambda _: {"problems": report.health(conn, s)},
     }  # fmt: skip
 
@@ -172,6 +177,36 @@ def _motor(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
         conn, a.name, {"on": "ON", "off": "OFF"}.get(a.action), a.limit if a.action == "limit" else None, a.by
     )
     return next({"motor": r} for r in motors.status(conn)["motors"] if r["motor"] == a.name)
+
+
+def _cv(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    """The life of the generated CV files. Prints counts and codes only."""
+    from .adapters.storage import storage
+    from .pipelines import cleanup, packs
+
+    if a.action == "status":
+        return cleanup.status(conn)
+    if a.action == "check":
+        return {"can_be_made_again": packs.check(conn, s, storage(s))}
+    if a.action == "storage-test":
+        return {"storage": cleanup.storage_test(storage(s))}
+    if a.job is None:
+        raise ValueError("JOB_MISSING")
+    if a.action in ("hold", "release"):
+        return {"packs": packs.hold(conn, a.job, a.action == "hold", a.by)}
+    if a.action == "archive-again":  # after a failed copy, once its reason is gone
+        n = conn.execute(
+            """update cv_archives set state = 'SENDING', attempts = 0, code = '' where state = 'FAILED'
+               and application_id in (select id from applications where job_id = %s)""",
+            (a.job,),
+        ).rowcount
+        return {"archives": n}
+    row = conn.execute(
+        "select id from cv_variants where job_id = %s order by version desc limit 1", (a.job,)
+    ).fetchone()
+    if row is None:
+        raise LookupError("NO_CV_FOR_THIS_JOB")
+    return {"restore": packs.restore(conn, s, storage(s), row["id"])}
 
 
 def _outreach(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -542,6 +577,10 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("action", choices=["status", "on", "off", "limit", "run"])
     c.add_argument("name", nargs="?", default="")
     c.add_argument("--limit", type=int, help="most items per run; 0 goes back to the default")
+    c.add_argument("--by", default=actor)
+    c = cmd("cv", _cv)
+    c.add_argument("action", choices=["status", "check", "storage-test", "restore", "hold", "release", "archive-again"])
+    c.add_argument("--job", type=int)
     c.add_argument("--by", default=actor)
     c = cmd("receipt", _receipt)
     c.add_argument("--application", type=int, required=True)
