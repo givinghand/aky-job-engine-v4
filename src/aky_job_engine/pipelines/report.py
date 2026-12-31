@@ -174,6 +174,8 @@ def health(conn: Conn, s: Settings) -> list[str]:
         "SCHEDULE_SLOT_FAILED": "select exists (select 1 from schedule_slots where state = 'FAILED' and slot > now() - interval '24 hours')",
         "SCHEDULER_SILENT": "select scheduler_enabled and coalesce(scheduler_seen_at, '-infinity') < now() - interval '30 minutes' from automation_state",
         "LEASE_UNCERTAIN": "select exists (select 1 from job_leases where state = 'UNCERTAIN')",
+        "MOTOR_FAILING": "select exists (select 1 from motor_status() where effective = 'FAILING')",
+        "BATCH_WAITING_2H": "select exists (select 1 from batches b join motor_runs r on r.id = b.motor_run_id where b.state = 'OPEN' and coalesce(r.finished_at, r.started_at) < now() - interval '2 hours')",
         "KILL_SWITCH_ON": "select global_state = 'STOPPED' from automation_state",
         "DB_OVER_70_PERCENT": "select pg_database_size(current_database()) > 350000000",
         "DB_OVER_85_PERCENT": "select pg_database_size(current_database()) > 425000000",

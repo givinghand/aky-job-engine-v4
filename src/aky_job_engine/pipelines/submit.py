@@ -12,7 +12,7 @@ from ..security.policy import can_submit
 from ..settings import Settings, config, data
 from ..state.idempotency import side_effect
 from ..state.transitions import transition
-from . import compose, manual
+from . import channels, compose, manual
 from .fulltext import apply_address
 from .requirements import extract
 
@@ -55,7 +55,12 @@ def missing_answers(app: dict[str, Any]) -> list[str]:
 
 
 def run(conn: Conn, s: Settings, portal: Portal | None = None) -> dict[str, int]:
-    counts = {"confirmed": 0, "manual_only": 0, "waiting_answer": 0, "blocked": 0, "uncertain": 0}
+    return hand_out(conn, s) | submit_ready(conn, s, portal)
+
+
+def hand_out(conn: Conn, s: Settings) -> dict[str, int]:
+    """Decides for every finished CV which way its application goes. Sends nothing, so it also runs with the API motor off."""
+    counts = {"manual_only": 0, "waiting_answer": 0}
     for app in conn.execute(
         (
             SELECT
@@ -102,10 +107,17 @@ def run(conn: Conn, s: Settings, portal: Portal | None = None) -> dict[str, int]
             )
             counts["manual_only"] += 1
     conn.commit()
+    channels.run(conn, s.dry_run)
+    return counts
 
+
+def submit_ready(conn: Conn, s: Settings, portal: Portal | None = None, limit: int = 1000) -> dict[str, int]:
+    counts = {"confirmed": 0, "blocked": 0, "uncertain": 0}
     for app in conn.execute(
-        (SELECT + "where a.dry_run = %s and a.state = 'SUBMIT_READY' order by s.total_score desc, a.id").encode(),
-        (s.dry_run,),
+        (
+            SELECT + "where a.dry_run = %s and a.state = 'SUBMIT_READY' order by s.total_score desc, a.id limit %s"
+        ).encode(),
+        (s.dry_run, limit),
     ).fetchall():
         verdict = can_submit(conn, s, app, route(app))
         if not verdict.allowed:

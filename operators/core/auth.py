@@ -42,6 +42,7 @@ class PlatformPolicy(StrEnum):
     PERMITTED_OAUTH = "PERMITTED_OAUTH"
     PERMITTED_SESSION = "PERMITTED_SESSION"
     RESTRICTED_MANUAL_ONLY = "RESTRICTED_MANUAL_ONLY"
+    PERMITTED_PUBLIC_FORM = "PERMITTED_PUBLIC_FORM"
 
 
 RESTRICTED_PLATFORMS = frozenset({"linkedin", "indeed", "kariyer.net", "glassdoor"})
@@ -134,6 +135,19 @@ class RestrictedPlatformAdapter(AuthAdapter):
             reason="RESTRICTED_PLATFORM_MANUAL_HANDOFF",
             notify_owner=False,
         )
+
+
+class PublicFormAdapter(AuthAdapter):
+    """A form without a login, on a portal that the engine's channel list permits."""
+
+    policy = PlatformPolicy.PERMITTED_PUBLIC_FORM
+
+    def __init__(self, platform: str) -> None:
+        self.platform = platform.lower()
+
+    def authenticate(self, *, now: datetime | None = None) -> AuthResult:
+        del now
+        return AuthResult(platform=self.platform, status=AuthStatus.AUTHENTICATED, reason="NO_LOGIN_NEEDED")
 
 
 @dataclass
@@ -278,6 +292,11 @@ class AuthRegistry:
         if key in RESTRICTED_PLATFORMS and not isinstance(adapter, RestrictedPlatformAdapter):
             raise ValueError(f"Platform {key!r} is restricted to MANUAL_HANDOFF and cannot use automated auth")
         self._adapters[key] = adapter
+
+    def permit_public_form(self, platform: str) -> None:
+        """Leaves an adapter that is already there alone, and never touches a restricted platform."""
+        if platform.lower() not in self._adapters:
+            self.register(PublicFormAdapter(platform))
 
     @property
     def halted_platforms(self) -> dict[str, AuthResult]:

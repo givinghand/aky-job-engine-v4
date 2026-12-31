@@ -73,51 +73,117 @@ def tracked(conn: db.Conn, name: str, s: Settings) -> Iterator[dict[str, Any]]:
         conn.commit()
 
 
+def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    """What each motor does in one run. The browser motor works in Antigravity and asks the bridge, so it is not here."""
+    from .adapters.storage import storage
+    from .pipelines import career_watch, classify, cleanup, discover, fulltext, intake, outreach, report, submit, tailor
+
+    def collect(boards: bool, most: int) -> dict[str, Any]:
+        out: dict[str, Any] = discover.run(
+            conn, getattr(a, "source", "all"), most, getattr(a, "force", False), boards=boards
+        )
+        if out["sources_failed"] and not out["sources_ok"]:
+            raise RuntimeError("ALL_SOURCES_FAILED")
+        return out
+
+    def make_cvs(most: int) -> dict[str, Any]:
+        out = tailor.run(conn, s, most)
+        if out["errors"] and not out["cv_built"]:
+            raise RuntimeError("TAILORING_FAILED")
+        return out
+
+    def read_mail(_: int) -> dict[str, Any]:
+        from .adapters.gmail import Gmail, configured, mailer
+        from .pipelines import inbox
+
+        if not s.dry_run and not configured():
+            return {"skipped": "GMAIL_NOT_CONFIGURED"}
+        alerts = inbox.read_alerts(conn, Gmail()) if s.dry_run and configured() else {}
+        return inbox.run(conn, s, mailer(s)) | alerts
+
+    def write_mail(_: int) -> dict[str, Any]:
+        from .adapters.gmail import configured, mailer
+
+        if not s.dry_run and not configured():
+            return {"skipped": "GMAIL_NOT_CONFIGURED"}
+        return {
+            "followups": outreach.plan_followups(conn, s),
+            "prepare": outreach.prepare(conn, s),
+            "send": outreach.send(conn, s, mailer(s)),
+        }
+
+    return {
+        "discovery": lambda n: collect(False, getattr(a, "max_items", None) or n),
+        "career_pages": lambda n: {"boards": collect(True, getattr(a, "max_items", None) or 800), "pages": career_watch.run(conn, n)},
+        "scoring": lambda _: {"intake": intake.drain(conn), "fulltext": fulltext.run(conn), "score": classify.run(conn)},
+        "cv": make_cvs,
+        "api_submission": lambda n: submit.submit_ready(conn, s, limit=n),
+        "outreach": write_mail,
+        "inbox": read_mail,
+        "cleanup": lambda n: cleanup.run(conn, storage(s), n),
+        "audit": lambda _: {"problems": report.health(conn, s)},
+    }  # fmt: skip
+
+
 def _discover(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
-    from .pipelines import discover, registry
+    from .pipelines import registry
+    from .state import motors
 
     registry.load(conn)
-    out = discover.run(conn, a.source, a.max_items, a.force)
-    if out["sources_failed"] and not out["sources_ok"]:
-        raise RuntimeError("ALL_SOURCES_FAILED")
-    return out
+    work = _work(conn, s, a)
+    return motors.raise_failed({m: motors.run(conn, s, m, work[m]) for m in ("discovery", "career_pages")})
 
 
 def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import Gmail, configured
     from .adapters.storage import storage
-    from .pipelines import classify, digest, fulltext, intake, manual, reconcile, submit, tailor
+    from .pipelines import channels, digest, manual, reconcile, submit
+    from .state import motors
 
-    out: dict[str, Any] = {
-        "reconcile": reconcile.run(conn, s),
-        "intake": intake.drain(conn),
-        "fulltext": fulltext.run(conn),
-        "score": classify.run(conn),
-        "tailor": tailor.run(conn, s, a.limit),
-    }
-    out["submit"] = submit.run(conn, s)
+    work = _work(conn, s, a)
+    out: dict[str, Any] = {"reconcile": reconcile.run(conn, s), "answers": channels.sync_answers(conn)}
+    for m in ("scoring", "cv"):
+        out[m] = motors.run(conn, s, m, work[m])
+    out["hand_out"] = submit.hand_out(conn, s)
+    out["api_submission"] = motors.run(conn, s, "api_submission", work["api_submission"])
     if configured():
         out["digest"] = digest.run(conn, s, Gmail(), storage(s))
     out["todoist"] = manual.sync(conn, s)
-    if out["tailor"]["errors"] and not out["tailor"]["cv_built"]:
-        raise RuntimeError("TAILORING_FAILED")
-    return out
+    out["cleanup"] = motors.run(conn, s, "cleanup", work["cleanup"])
+    return motors.raise_failed(out)
+
+
+def _motor(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    """One motor: its switch, its limit, or one run of it alone."""
+    from .state import motors
+
+    if a.action == "status":
+        return motors.status(conn)
+    if a.name not in motors.MOTORS:
+        raise ValueError("UNKNOWN_MOTOR")
+    if a.action == "run":
+        work = _work(conn, s, a)
+        if a.name not in work:
+            raise ValueError("THIS_MOTOR_RUNS_IN_ANTIGRAVITY")
+        return motors.raise_failed({a.name: motors.run(conn, s, a.name, work[a.name])})
+    if a.action == "limit" and a.limit is None:
+        raise ValueError("LIMIT_MISSING")
+    motors.switch(
+        conn, a.name, {"on": "ON", "off": "OFF"}.get(a.action), a.limit if a.action == "limit" else None, a.by
+    )
+    return next({"motor": r} for r in motors.status(conn)["motors"] if r["motor"] == a.name)
 
 
 def _outreach(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import configured, mailer
-    from .pipelines import manual, outreach, reconcile
+    from .pipelines import manual, reconcile
+    from .state import motors
 
-    if not s.dry_run and not configured():
-        return {"skipped": "GMAIL_NOT_CONFIGURED"}
-    mail = mailer(s)
-    return {
-        "reconcile": reconcile.run(conn, s, mail),
-        "followups": outreach.plan_followups(conn, s),
-        "prepare": outreach.prepare(conn, s),
-        "send": outreach.send(conn, s, mail),
-        "todoist": manual.sync(conn, s),
-    }
+    mail = mailer(s) if s.dry_run or configured() else None
+    out: dict[str, Any] = {"reconcile": reconcile.run(conn, s, mail)}
+    out["outreach"] = motors.run(conn, s, "outreach", _work(conn, s, a)["outreach"])
+    out["todoist"] = manual.sync(conn, s)
+    return motors.raise_failed(out)
 
 
 def _reconcile(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -130,13 +196,11 @@ def _reconcile(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, A
 
 
 def _inbox(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
-    from .adapters.gmail import Gmail, configured, mailer
-    from .pipelines import inbox, manual
+    from .pipelines import manual
+    from .state import motors
 
-    if not s.dry_run and not configured():
-        return {"skipped": "GMAIL_NOT_CONFIGURED"}
-    alerts = inbox.read_alerts(conn, Gmail()) if s.dry_run and configured() else {}
-    return {"inbox": inbox.run(conn, s, mailer(s)) | alerts, "todoist": manual.sync(conn, s)}
+    out = {"inbox": motors.run(conn, s, "inbox", _work(conn, s, a)["inbox"])}
+    return motors.raise_failed(out | {"todoist": manual.sync(conn, s)})
 
 
 def _alert_shapes(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -161,9 +225,12 @@ def _report(conn: db.Conn, s: Settings, a: argparse.Namespace) -> None:
 
 
 def _watchdog(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
-    from .pipelines import report
+    from .state import motors
 
-    problems = report.health(conn, s)
+    seen = motors.raise_failed({"audit": motors.run(conn, s, "audit", _work(conn, s, a)["audit"])})["audit"]
+    if "skipped" in seen:
+        return seen
+    problems = seen["problems"]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     line = "## Watchdog\n\n" + ("\n".join(f"- {p}" for p in problems) or "Sorun yok.") + "\n"
     if summary:
@@ -301,7 +368,9 @@ def _bridge_test(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str,
     names = [name for name, state in find(s.supabase_url).items() if state == "READY"]
     if not names:
         raise RuntimeError("NO_BRIDGE_ANSWERS")
-    test = bridge_test.run_auth if a.command == "bridge-auth-test" else bridge_test.run
+    test = {"bridge-auth-test": bridge_test.run_auth, "bridge-batch-test": bridge_test.run_batch}.get(
+        a.command, bridge_test.run
+    )
     return {"function": names[0]} | test(conn, address(s.supabase_url, names[0]))
 
 
@@ -448,9 +517,11 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("check-database").set_defaults(fn=None, track=False)
     c = cmd("discover", _discover, track=True)
     c.add_argument("--source", default="all")
-    c.add_argument("--max-items", type=int, default=300, help="new postings per run; the rest waits for the next run")
+    c.add_argument(
+        "--max-items", type=int, help="new postings per run instead of the limit of the motor; the rest waits"
+    )
     c.add_argument("--force", action="store_true", help="ignore polling intervals")
-    cmd("process", _process, track=True).add_argument("--limit", type=int, default=15)
+    cmd("process", _process, track=True)
     cmd("outreach", _outreach, track=True)
     cmd("inbox", _inbox, track=True)
     cmd("reconcile", _reconcile, track=True)
@@ -467,6 +538,11 @@ def parser() -> argparse.ArgumentParser:
     cmd("restore", _restore).add_argument("path")
     cmd("store-backup", _store_backup).add_argument("path")
     actor = os.environ.get("GITHUB_ACTOR") or os.environ.get("USER") or "local"
+    c = cmd("motor", _motor)
+    c.add_argument("action", choices=["status", "on", "off", "limit", "run"])
+    c.add_argument("name", nargs="?", default="")
+    c.add_argument("--limit", type=int, help="most items per run; 0 goes back to the default")
+    c.add_argument("--by", default=actor)
     c = cmd("receipt", _receipt)
     c.add_argument("--application", type=int, required=True)
     c.add_argument("--receipt-id", required=True)
@@ -488,6 +564,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("bridge-check", _bridge_check)
     cmd("bridge-test", _bridge_test)
     cmd("bridge-auth-test", _bridge_test)
+    cmd("bridge-batch-test", _bridge_test)
     cmd("counters", _counters)
     c = cmd("bridge-mode", _bridge_mode)
     c.add_argument("mode", choices=["DRY_RUN", "LIVE"])
@@ -522,9 +599,9 @@ def parser() -> argparse.ArgumentParser:
 
 
 # Read-only, or work on another database (the restore drill): neither the work lock nor the active-engine rule applies.
-UNGUARDED = {"report", "doctor", "bridge-check", "counters", "check-profile", "restore"}
+UNGUARDED = {"report", "motor-status", "doctor", "bridge-check", "counters", "check-profile", "restore"}
 # Commands that never look at the candidate's texts, so they run without fetching the private profile.
-NO_PROFILE = {"backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "counters",
+NO_PROFILE = {"motor-status", "backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "bridge-batch-test", "counters",
               "init-storage", "upload-profile", "stop", "resume", "receipt", "not-submitted", "set-domain"}  # fmt: skip
 
 
@@ -549,7 +626,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"hosted_database": db.reachable(s), "state": "WAITING_FOR_OWNER_APPROVAL"}))
             return 0
         with db.connect(s) as conn:
-            prepare(conn, s, a.command)
+            switching = a.command == "motor" and a.action != "run"  # a switch must also work while a run is under way
+            prepare(conn, s, "motor-status" if switching else a.command)
             if a.track:
                 with tracked(conn, a.command, s) as counts:
                     counts |= a.fn(conn, s, a) or {}

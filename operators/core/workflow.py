@@ -11,6 +11,7 @@ Design guarantees:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -42,6 +43,9 @@ class PortalSubmissionRequest:
     cv_pdf: InMemoryPdfPayload
     cover_letter_pdf: InMemoryPdfPayload | None
     auth_headers: dict[str, str] = field(default_factory=dict, repr=False)
+    # Called right before the submit button. When it raises, the button is not pressed.
+    before_submit: Callable[[], object] = lambda: None
+    answers: dict[str, str] = field(default_factory=dict)  # name of an approved answer -> APPROVED | ASK_OWNER
 
 
 @dataclass(frozen=True)
@@ -53,6 +57,7 @@ class PortalSubmissionResponse:
     headers: dict[str, str] = field(default_factory=dict)
     submitted_attempt_started: bool = False
     pdf_sha256_echo: str | None = None
+    questions: tuple[dict[str, str | None], ...] = ()  # required questions without an approved answer
 
 
 class PortalSubmitter(Protocol):

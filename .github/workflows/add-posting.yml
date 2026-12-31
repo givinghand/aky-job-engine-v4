@@ -66,6 +66,6 @@ jobs:
           export POSTING_TEXT
           python -m aky_job_engine.cli add-posting --title "$(field title)" --company "$(field company)" --url "$(field url)" --location "$(field location)"
       - name: Build the CV and the letter, mail them to the owner
-        run: python -m aky_job_engine.cli process --limit 15
+        run: python -m aky_job_engine.cli process
       - if: always() && env.DATABASE_URL != ''
         uses: ./.github/actions/save-state

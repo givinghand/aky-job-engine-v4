@@ -13,6 +13,7 @@ data, no real applications or emails). Supports:
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import secrets
 import threading
@@ -81,6 +82,61 @@ def _parse_multipart(content_type: str, raw: bytes) -> tuple[dict[str, str], dic
     return fields, files
 
 
+def _page(body: str) -> str:
+    return f"<!doctype html><meta charset=utf-8><title>Synthetic portal</title>{body}"
+
+
+def _form_page(state: SyntheticPortalState, job: str) -> tuple[int, str]:
+    fault = state.faults.get(job, "")
+    if fault == "captcha":
+        return 403, _page("<h1>Verify you are human</h1><div class=h-captcha></div>")
+    if fault == "expired":
+        return 401, _page("<h1>Session expired</h1>")
+    if fault == "duplicate" or job in state.submitted_jobs:
+        return 409, _page("<h1>You have already applied</h1><p data-code=DUPLICATE_APPLICATION>")
+    rows = "".join(
+        f"<label>{html.escape(q['label'])}<input name='q{i}' data-question {'required' if q.get('required', True) else ''}></label>"
+        for i, q in enumerate(state.questions.get(job, []))
+    )
+    return 200, _page(
+        f"<h1>Synthetic application</h1><form method=post enctype=multipart/form-data action='/apply/{html.escape(job)}'>"
+        "<label>Full name<input name=candidate_name data-contact required></label>"
+        "<label>E-mail<input name=candidate_email type=email data-contact required></label>"
+        f"<label>CV<input name=resume_pdf type=file required></label>{rows}<button type=submit>Submit</button></form>"
+    )
+
+
+def _form_answer(state: SyntheticPortalState, job: str, content_type: str, raw: bytes) -> tuple[int, str]:
+    try:
+        fields, files = _parse_multipart(content_type, raw)
+    except ValueError:
+        return 400, _page("<h1>Bad form</h1>")
+    pdf = files.get("resume_pdf", ("", b""))[1]
+    if not pdf.startswith(b"%PDF-") or b"%%EOF" not in pdf[-1024:]:
+        return 422, _page("<h1>The CV is not a PDF</h1>")
+    missing = [
+        i for i, q in enumerate(state.questions.get(job, [])) if q.get("required", True) and not fields.get(f"q{i}")
+    ]
+    if missing:
+        return 422, _page("<h1>A required question has no answer</h1>")
+    with state.lock:
+        if job in state.submitted_jobs:
+            return 409, _page("<h1>You have already applied</h1><p data-code=DUPLICATE_APPLICATION>")
+        state.submitted_jobs.add(job)
+        receipt = "SIM-" + secrets.token_hex(6).upper()
+        sha = hashlib.sha256(pdf).hexdigest()
+        state.receipts[receipt] = {
+            "receipt_id": receipt,
+            "job_id": job,
+            "pdf_sha256": sha,
+            "answers": {k: v for k, v in fields.items() if k.startswith("q")},
+            "real_application_sent": False,
+        }
+    if state.faults.get(job) == "lost_answer":
+        return 0, ""
+    return 200, _page(f"<h1>Received</h1><p id=receipt data-receipt='{receipt}' data-sha256='{sha}'>{receipt}</p>")
+
+
 @dataclass
 class SyntheticPortalState:
     sessions: dict[str, float] = field(default_factory=dict)
@@ -88,6 +144,9 @@ class SyntheticPortalState:
     receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
     submitted_jobs: set[str] = field(default_factory=set)
     audit_events: list[dict[str, Any]] = field(default_factory=list)
+    # job -> questions of its form, and job -> what goes wrong: captcha | expired | lost_answer | duplicate
+    questions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    faults: dict[str, str] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def create_session(self, ttl_seconds: float = 3600.0) -> str:
@@ -142,6 +201,14 @@ class SyntheticPortalServer:
                 self.end_headers()
                 self.wfile.write(raw)
 
+            def _send_page(self, code: int, page: str) -> None:
+                raw = page.encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
             def _check_auth(self) -> bool:
                 token = self.headers.get("X-Session-Token") or ""
                 if not token and self.headers.get("Authorization", "").startswith("Bearer "):
@@ -166,6 +233,10 @@ class SyntheticPortalServer:
                     return
                 if self.path == "/api/gate/unsupported-auth":
                     self._send_json(401, {"error": "Hardware security key / Passkey WebAuthn required"})
+                    return
+                if self.path.startswith("/apply/"):
+                    code, page = _form_page(state, self.path.rsplit("/", 1)[-1])
+                    self._send_page(code, page)
                     return
                 if self.path == "/api/jobs":
                     if not self._check_auth():
@@ -194,6 +265,16 @@ class SyntheticPortalServer:
                     ttl = float(body.get("ttl_seconds", 3600.0))
                     token = state.create_session(ttl_seconds=ttl)
                     self._send_json(200, {"session_token": token, "ttl_seconds": ttl})
+                    return
+
+                if self.path.startswith("/apply/"):
+                    code, page = _form_answer(
+                        state, self.path.rsplit("/", 1)[-1], self.headers.get("Content-Type", ""), raw
+                    )
+                    if code:
+                        self._send_page(code, page)
+                    else:  # the application is in, but the answer never arrives
+                        self.close_connection = True
                     return
 
                 if self.path == "/api/draft":

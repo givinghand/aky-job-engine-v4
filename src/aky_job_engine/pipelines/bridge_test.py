@@ -30,6 +30,22 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _checker(results: dict[str, str]) -> Callable[[str, str, Callable[[], Any]], Any]:
+    def expect(name: str, want: str, call: Callable[[], Any]) -> Any:
+        """`want` is OK or the code of the refusal that is right here."""
+        out: Any = None
+        try:
+            out, got = call(), "OK"
+        except BridgeError as exc:
+            got = exc.code
+        except Exception as exc:  # only its type: a message can quote an answer
+            got = type(exc).__name__
+        results[name] = "PASS" if got == want else f"FAIL_{got}"
+        return out
+
+    return expect
+
+
 def _records(conn: Conn) -> list[dict[str, Any]]:
     """What a test must not change."""
     rows = conn.execute(
@@ -62,18 +78,7 @@ def run(conn: Conn, url: str, client: httpx.Client | None = None, loopback: bool
             OperatorConfig(url, token, operator_id=OPERATOR, allow_insecure_loopback=loopback), client=web
         )
 
-    def expect(name: str, want: str, call: Callable[[], Any]) -> Any:
-        """`want` is OK or the code of the refusal that is right here."""
-        out: Any = None
-        try:
-            out, got = call(), "OK"
-        except BridgeError as exc:
-            got = exc.code
-        except Exception as exc:  # only its type: a message can quote an answer
-            got = type(exc).__name__
-        results[name] = "PASS" if got == want else f"FAIL_{got}"
-        return out if got == "OK" else None
-
+    expect = _checker(results)
     before = _records(conn)
     conn.commit()
     held: tuple[int, str, int] | None = None
@@ -191,16 +196,7 @@ def run_auth(conn: Conn, url: str, client: httpx.Client | None = None, loopback:
             OperatorConfig(url, operator_id=name, service_secret=secret, allow_insecure_loopback=loopback), client=web
         )
 
-    def expect(what: str, want: str, call: Callable[[], Any]) -> Any:
-        out: Any = None
-        try:
-            out, got = call(), "OK"
-        except BridgeError as exc:
-            got = exc.code
-        except Exception as exc:  # only its type: a message can quote an answer
-            got = type(exc).__name__
-        results[what] = "PASS" if got == want else f"FAIL_{got}"
-        return out
+    expect = _checker(results)
 
     def age_tokens() -> None:
         conn.execute(
@@ -293,6 +289,95 @@ def run_auth(conn: Conn, url: str, client: httpx.Client | None = None, loopback:
     return {"operator_id": name, "passed": sum(v == "PASS" for v in results.values()), "checks": results}
 
 
+def run_batch(conn: Conn, url: str, client: httpx.Client | None = None, loopback: bool = False) -> dict[str, Any]:
+    """A batch on the deployed bridge that changes machines in the middle. No submit is announced, no result recorded.
+
+    One finished DRY_RUN job counts as a permitted portal while the test runs and gets its own channel back at the end.
+    """
+    if scalar(conn, "select bridge_mode from automation_state") != "DRY_RUN":
+        raise RuntimeError("BRIDGE_IS_NOT_IN_DRY_RUN")
+    name = "readiness-check"
+    web = client or httpx.Client(timeout=30)
+    results: dict[str, str] = {}
+    expect = _checker(results)
+
+    def machine(secret: str) -> OperatorBridgeClient:
+        return OperatorBridgeClient(
+            OperatorConfig(url, operator_id=name, service_secret=secret, allow_insecure_loopback=loopback), client=web
+        )
+
+    before = _records(conn)
+    app = conn.execute(
+        """select a.id, a.channel, a.channel_reason from bridge_jobs(true) q join applications a on a.id = q.application_id
+           where q.status = 'READY_TO_APPLY' order by q.score desc nulls last limit 1"""
+    ).fetchone()
+    scalar(conn, "select revoke_service(%s)", (name,))
+    secret = scalar(conn, "select create_service(%s, %s)", (name, ["read", "claim", "pack", "result"]))
+    if app:
+        conn.execute("update applications set channel = 'BROWSER' where id = %s", (app["id"],))
+    conn.commit()
+    try:
+        first, second = machine(secret), machine(secret)
+        batch = expect("batch opens", "OK", lambda: first.open_batch(1)) or {"items": []}
+        if not app or not batch["items"]:
+            results["work inside a batch"] = "NOT_VERIFIED_NO_READY_JOB"
+            return {"operator_id": name, "passed": sum(v == "PASS" for v in results.values()), "checks": results}
+        number, job, revision = batch["batch_id"], int(batch["items"][0]["job_id"]), int(batch["items"][0]["revision"])
+        lost = expect("claim inside the batch", "OK", lambda: first.claim(job, revision, batch_id=number))
+        results["simulated and real apart"] = "PASS" if set(batch["counters"]) == {"REAL", "SIMULATED"} else "FAIL"
+
+        again = expect("another machine goes on", "OK", lambda: second.open_batch(1)) or {}
+        same = again.get("batch_id") == number and again.get("resumed") == 1
+        results["same batch, same list"] = "PASS" if same else "FAIL"
+        if lost:
+            old = (job, lost.lease_id, lost.fencing_token)
+            expect("replaced machine may not submit", "LEASE_LOST", lambda: first.submitting(*old))
+        expect("replaced machine may not claim", "BATCH_NOT_YOURS", lambda: first.claim(job, revision, batch_id=number))
+        lease = expect(
+            "the job is free for the new machine", "OK", lambda: second.claim(job, revision, batch_id=number)
+        )
+        if lease:
+            held = (job, lease.lease_id, lease.fencing_token)
+            expect("no submit before the documents", "PACK_NOT_TAKEN", lambda: second.submitting(*held))
+            pack = expect("pack", "OK", lambda: second.fetch_pack(*held, revision))
+            if pack:
+                pdfs = {f.kind: f for f in pack.files if f.kind.endswith("_pdf")}
+                expect("documents and SHA-256", "OK",
+                       lambda: verify_v18_pack_pdfs(pack, {k: second.download_pack_file(f) for k, f in pdfs.items()}))  # fmt: skip
+            sim = {"id": "SIM-READINESS", "kind": "SIMULATED"}
+            expect("no result without an announced submit", "SUBMITTING_NOT_ANNOUNCED",
+                   lambda: second.report_result(*held, revision, outcome="APPLIED_CONFIRMED", observed_at=OLD, receipt=sim))  # fmt: skip
+            expect("job given back", "OK", lambda: second.release(*held, reason="STOPPED_BEFORE_SUBMIT"))
+        left = expect("pause for a quota", "OK", lambda: second.pause_batch(number, "QUOTA")) or {}
+        results["the job waits in the batch"] = "PASS" if left.get("left") == 1 else "FAIL"
+    finally:
+        conn.rollback()
+        conn.execute(
+            "update job_leases set state = 'RELEASED', closed_at = now() where operator_id = %s and state = 'ACTIVE'",
+            (name,),
+        )
+        # Tests are no motor runs and leave no batch behind that a machine could go on with.
+        conn.execute(
+            """update motor_runs set outcome = 'SKIPPED', code = 'READINESS_TEST', finished_at = coalesce(finished_at, now())
+               where motor = 'browser' and run_ref in (select 'batch:' || id from batches where operator_id = %s)""",
+            (name,),
+        )
+        conn.execute(
+            "update batches set state = 'EXPIRED', finished_at = now() where operator_id = %s and state = 'OPEN'",
+            (name,),
+        )
+        if app:
+            conn.execute(
+                "update applications set channel = %s, channel_reason = %s where id = %s",
+                (app["channel"], app["channel_reason"], app["id"]),
+            )
+        scalar(conn, "select revoke_service(%s)", (name,))
+        conn.commit()
+    results["records unchanged"] = "PASS" if _records(conn) == before else "FAIL"
+    conn.commit()
+    return {"operator_id": name, "passed": sum(v == "PASS" for v in results.values()), "checks": results}
+
+
 def counters(conn: Conn) -> dict[str, Any]:
     """Simulated and real records side by side. Counts and codes only."""
 
@@ -305,6 +390,9 @@ def counters(conn: Conn) -> dict[str, Any]:
             count(*) filter (where dry_run and state = 'APPLIED_CONFIRMED' and (confirmation_source <> 'SIMULATED' or upper(left(receipt_id, 4)) <> 'SIM-')) as real_receipt_in_dry_run,
             count(*) filter (where not dry_run and (confirmation_source = 'SIMULATED' or upper(left(receipt_id, 4)) = 'SIM-')) as simulated_receipt_in_live
             from applications"""),
+        "applications_real_and_simulated": rows("select * from application_counters order by world"),
+        "batches": rows("""select b.operator_id, b.state, count(distinct b.id) as batches, coalesce(sum(b.resumed) filter (where i.position = 1), 0)::int as resumed, i.outcome, count(i.job_id) as jobs
+            from batches b left join batch_items i on i.batch_id = b.id group by b.operator_id, b.state, i.outcome order by 1, 2, 5"""),
         "submissions": rows("select action, dry_run, state, count(*) as n from outbox group by 1,2,3 order by 1,2,3"),
         "outreach": rows("select dry_run, state, count(*) filter (where sent_at is not null) as sent, count(*) as n from outreach group by 1,2 order by 1,2"),
         "bridge_mode": scalar(conn, "select bridge_mode from automation_state"),

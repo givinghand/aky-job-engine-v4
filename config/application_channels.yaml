@@ -1,0 +1,9 @@
+# The one way an application may go out, decided per job:
+#   API      a documented submission API that accepts candidates, or an e-mail address that the posting names for applications
+#   BROWSER  the operator fills the form, only on a portal listed below
+#   MANUAL   everything else: the owner applies, with the CV and the link ready
+# A portal enters the list after a person has read its terms and seen its form: automation not forbidden, no login, no bot
+# check. An entry without all four fields is refused. A wall that appears later turns the job into MANUAL by itself.
+#   careers.example.com: {checked: 2026-12-31, terms_url: https://…, automation: ALLOWED, bot_check: NONE}
+# Empty on purpose: of the 30 real forms measured on 2026-12-31 (docs/PROVIDER_MATRIX.md) every one had a bot check.
+browser_portals: {}
