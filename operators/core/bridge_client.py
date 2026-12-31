@@ -1,0 +1,510 @@
+"""Authoritative V3 Bridge API client matching docs/bridge.openapi.yaml (schema 3.0).
+
+Rules enforced (docs/BRIDGE.md & docs/LOCAL_AGENT.md):
+- Uses only ``Authorization: Bearer <AKY_BRIDGE_TOKEN>`` (never Supabase anon/service_role keys).
+- Every POST includes a stable ``Idempotency-Key`` (8..200 chars, UUID hex by default).
+- Only HTTP 429 and 503 are retried, honoring ``Retry-After`` and reusing the exact same
+  ``Idempotency-Key`` and payload. All other 4xx responses stop immediately.
+- Strict DRY_RUN vs LIVE isolation: DRY_RUN accepts only ``SIM-`` / ``SIMULATED`` receipts;
+  LIVE rejects ``SIM-`` / ``SIMULATED`` receipts.
+- Never includes tokens or personal data in exceptions or log messages.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from .config import OperatorConfig, OperatorMode
+
+
+class BridgeError(RuntimeError):
+    """Base error for Bridge API failures (never includes secrets)."""
+
+    def __init__(self, status_code: int, code: str, message: str = "", retry_after: int | None = None) -> None:
+        self.status_code = status_code
+        self.code = code
+        self.retry_after = retry_after
+        super().__init__(message or f"Bridge error {status_code}: {code}")
+
+
+class BridgeAuthError(BridgeError):
+    """401 TOKEN_INVALID_OR_EXPIRED or Verify-JWT misconfiguration."""
+
+
+class BridgeScopeError(BridgeError):
+    """403 SCOPE_MISSING."""
+
+
+class BridgeModeMismatchError(BridgeError):
+    """403 MODE_MISMATCH or client-side mode mismatch."""
+
+
+class BridgeStoppedError(BridgeError):
+    """403 STOPPED."""
+
+
+class BridgeConflictError(BridgeError):
+    """409 conflict (LEASE_LOST, LEASE_HELD, REVISION_CHANGED, PACK_STALE, etc.)."""
+
+
+class BridgeValidationError(BridgeError):
+    """422 invalid data or client-side contract violation."""
+
+
+class BridgeRateLimitError(BridgeError):
+    """429 RATE_LIMIT after retries exhausted."""
+
+
+class BridgeDegradedError(BridgeError):
+    """503 DEGRADED or unreachable after retries exhausted."""
+
+
+@dataclass(frozen=True)
+class LeaseHandle:
+    job_id: int
+    application_id: int | None
+    lease_id: str
+    expires_at: str
+    fencing_token: int
+    revision: int
+    work: str
+
+
+@dataclass(frozen=True)
+class PackFile:
+    kind: str
+    name: str
+    sha256: str
+    url: str
+
+
+@dataclass(frozen=True)
+class ApplicationPack:
+    job_id: int
+    application_id: int
+    revision: int
+    apply_url: str
+    cv_version: int
+    master: str
+    content_hash: str
+    files: tuple[PackFile, ...]
+    expires_at: str
+
+
+def _parse_json_safe(response: httpx.Response) -> dict[str, Any]:
+    try:
+        data = response.json()
+        return data if isinstance(data, dict) else {"error": "NON_OBJECT_JSON"}
+    except ValueError:
+        return {"error": f"HTTP_{response.status_code}"}
+
+
+def _validate_receipt_for_mode(mode: OperatorMode, outcome: str, receipt: dict[str, Any] | None) -> None:
+    if outcome != "APPLIED_CONFIRMED":
+        return
+    if not receipt:
+        raise BridgeValidationError(422, "RECEIPT_MISSING", "APPLIED_CONFIRMED requires a receipt")
+    rid = str(receipt.get("id", "")).strip()
+    kind = str(receipt.get("kind", "")).strip()
+    if not (3 <= len(rid) <= 300):
+        raise BridgeValidationError(422, "RECEIPT_MISSING", "Receipt id must be 3..300 characters")
+    if mode is OperatorMode.DRY_RUN:
+        if kind != "SIMULATED" or not rid.upper().startswith("SIM-"):
+            raise BridgeValidationError(
+                422,
+                "DRY_RUN_TAKES_ONLY_SIM_RECEIPTS",
+                "DRY_RUN mode accepts only SIMULATED receipts starting with SIM-",
+            )
+    else:
+        if kind not in {"PORTAL_ID", "PORTAL_EMAIL", "USER_CONFIRMED"} or rid.upper().startswith("SIM-"):
+            raise BridgeValidationError(
+                422,
+                "BAD_RECEIPT",
+                "LIVE mode rejects SIMULATED or SIM- receipts",
+            )
+        if kind == "USER_CONFIRMED" and receipt.get("user_confirmed") is not True:
+            raise BridgeValidationError(
+                422,
+                "USER_DID_NOT_CONFIRM",
+                "USER_CONFIRMED receipts require user_confirmed=True",
+            )
+
+
+class OperatorBridgeClient:
+    """Thin, contract-strict HTTP client for the AKY V3 Bridge."""
+
+    def __init__(
+        self,
+        config: OperatorConfig,
+        *,
+        client: httpx.Client | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> None:
+        config.validate()
+        self.config = config
+        self._owns_client = client is None
+        self._client = client or httpx.Client(timeout=config.timeout_seconds)
+        self._sleep = sleep_fn
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> OperatorBridgeClient:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def _headers(self, idempotency_key: str | None = None) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.config.bridge_token}",
+            "Accept": "application/json",
+        }
+        if idempotency_key is not None:
+            headers["Idempotency-Key"] = idempotency_key
+            headers["Content-Type"] = "application/json"
+        return headers
+
+    def _raise_for_status(self, response: httpx.Response, body: dict[str, Any]) -> None:
+        status = response.status_code
+        code = str(body.get("error") or f"HTTP_{status}")
+        retry_after_raw = response.headers.get("retry-after") or body.get("retry_after")
+        retry_after_str = str(retry_after_raw) if retry_after_raw is not None else ""
+        retry_after = int(retry_after_str) if retry_after_str.isdigit() else None
+        schema_hdr = response.headers.get("x-schema-version")
+
+        if status == 401:
+            if schema_hdr != "3.0" and code != "TOKEN_INVALID_OR_EXPIRED":
+                raise BridgeAuthError(401, "VERIFY_JWT_IS_ON", "Bridge returned 401 without schema 3.0 header")
+            raise BridgeAuthError(401, code)
+        if status == 403:
+            if code == "SCOPE_MISSING":
+                raise BridgeScopeError(403, code)
+            if code == "MODE_MISMATCH":
+                raise BridgeModeMismatchError(403, code)
+            if code == "STOPPED":
+                raise BridgeStoppedError(403, code)
+            raise BridgeError(403, code)
+        if status == 404:
+            if schema_hdr != "3.0" and code != "UNKNOWN_JOB" and code != "UNKNOWN_PATH":
+                raise BridgeError(404, "BRIDGE_NOT_DEPLOYED")
+            raise BridgeError(404, code)
+        if status == 409:
+            raise BridgeConflictError(409, code)
+        if status == 422:
+            raise BridgeValidationError(422, code)
+        if status == 429:
+            raise BridgeRateLimitError(429, code, retry_after=retry_after)
+        if status == 503:
+            raise BridgeDegradedError(503, code, retry_after=retry_after)
+        raise BridgeError(status, code)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        url = f"{self.config.bridge_url}{path}"
+        key = idempotency_key
+        if method == "POST" and key is None:
+            key = uuid.uuid4().hex
+        if method == "POST" and (key is None or not (8 <= len(key) <= 200)):
+            raise BridgeValidationError(422, "IDEMPOTENCY_KEY_MISSING", "Idempotency-Key must be 8..200 chars")
+
+        attempts = max(1, self.config.max_retries + 1)
+        last_error: BridgeError | None = None
+
+        for attempt in range(attempts):
+            try:
+                response = self._client.request(
+                    method,
+                    url,
+                    params=params,
+                    json=json_body if method == "POST" else None,
+                    headers=self._headers(key if method == "POST" else None),
+                )
+            except httpx.HTTPError as exc:
+                last_error = BridgeDegradedError(
+                    503, "TRANSPORT_ERROR", f"Bridge transport error: {type(exc).__name__}"
+                )
+                if attempt + 1 < attempts:
+                    self._sleep(min(float(2**attempt), self.config.max_retry_wait_seconds))
+                    continue
+                raise last_error from exc
+
+            body = _parse_json_safe(response)
+            if 200 <= response.status_code < 300:
+                return body
+
+            if response.status_code in {429, 503} and attempt + 1 < attempts:
+                retry_hdr = response.headers.get("retry-after") or body.get("retry_after")
+                retry_str = str(retry_hdr) if retry_hdr is not None else ""
+                wait_sec = float(int(retry_str)) if retry_str.isdigit() else float(2**attempt)
+                self._sleep(min(wait_sec, self.config.max_retry_wait_seconds))
+                continue
+
+            self._raise_for_status(response, body)
+
+        if last_error is not None:
+            raise last_error
+        raise BridgeDegradedError(503, "DEGRADED")
+
+    # --- Read endpoints (x-scope: read) ---
+
+    def doctor(self, *, enforce_mode_match: bool = True) -> dict[str, Any]:
+        """GET /v3/doctor — validates schema 3.0 and optionally enforces mode match."""
+        data = self._request("GET", "/v3/doctor")
+        if data.get("schema_version") != "3.0":
+            raise BridgeValidationError(422, "SCHEMA_VERSION", "Unexpected bridge schema_version")
+        server_mode = str(data.get("mode", ""))
+        if enforce_mode_match and server_mode != self.config.mode.value:
+            raise BridgeModeMismatchError(
+                403,
+                "MODE_MISMATCH",
+                f"Operator configured for {self.config.mode.value} but bridge is in {server_mode}",
+            )
+        return data
+
+    def queue(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        """GET /v3/queue — returns queue items ordered by score desc."""
+        effective_limit = self.config.queue_limit if limit is None else limit
+        if not (1 <= effective_limit <= 10):
+            raise BridgeValidationError(422, "LIMIT_1_TO_10", "limit must be between 1 and 10")
+        params: dict[str, Any] = {"mode": self.config.mode.value, "limit": effective_limit}
+        if cursor:
+            params["cursor"] = cursor
+        if status:
+            params["status"] = status
+        return self._request("GET", "/v3/queue", params=params)
+
+    def status(self) -> dict[str, Any]:
+        """GET /v3/status — counts only."""
+        return self._request("GET", "/v3/status", params={"mode": self.config.mode.value})
+
+    # --- Intake endpoint (x-scope: intake) ---
+
+    def intake(
+        self,
+        *,
+        source: str,
+        url: str,
+        title: str,
+        employer: str,
+        observed_at: str,
+        location: str = "",
+        full_text: str = "",
+        requisition_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """POST /v3/intake — submit a user-observed posting to the central intake inbox."""
+        body: dict[str, Any] = {
+            "mode": self.config.mode.value,
+            "schema_version": self.config.schema_version,
+            "source": source,
+            "url": url,
+            "title": title,
+            "employer": employer,
+            "observed_at": observed_at,
+        }
+        if location:
+            body["location"] = location
+        if full_text:
+            body["full_text"] = full_text
+        if requisition_id:
+            body["requisition_id"] = requisition_id
+        return self._request("POST", "/v3/intake", json_body=body, idempotency_key=idempotency_key)
+
+    # --- Job lifecycle endpoints ---
+
+    def claim(
+        self,
+        job_id: int,
+        expected_revision: int,
+        *,
+        idempotency_key: str | None = None,
+    ) -> LeaseHandle:
+        """POST /v3/jobs/{id}/claim — acquire an authoritative 15-minute DB lease."""
+        body = {
+            "mode": self.config.mode.value,
+            "schema_version": self.config.schema_version,
+            "expected_revision": expected_revision,
+            "operator_id": self.config.operator_id,
+        }
+        data = self._request("POST", f"/v3/jobs/{job_id}/claim", json_body=body, idempotency_key=idempotency_key)
+        return LeaseHandle(
+            job_id=int(data["job_id"]),
+            application_id=int(data["application_id"]) if data.get("application_id") is not None else None,
+            lease_id=str(data["lease_id"]),
+            expires_at=str(data["expires_at"]),
+            fencing_token=int(data["fencing_token"]),
+            revision=int(data["revision"]),
+            work=str(data["work"]),
+        )
+
+    def heartbeat(
+        self,
+        job_id: int,
+        lease_id: str,
+        fencing_token: int,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """POST /v3/jobs/{id}/heartbeat — extend lease up to two hours total."""
+        body = {
+            "mode": self.config.mode.value,
+            "schema_version": self.config.schema_version,
+            "lease_id": lease_id,
+            "fencing_token": fencing_token,
+        }
+        return self._request("POST", f"/v3/jobs/{job_id}/heartbeat", json_body=body, idempotency_key=idempotency_key)
+
+    def update_jd(
+        self,
+        job_id: int,
+        lease_id: str,
+        fencing_token: int,
+        expected_revision: int,
+        *,
+        source_url: str,
+        observed_at: str,
+        full_text: str,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """POST /v3/jobs/{id}/jd — attach full job description text (>= 400 chars)."""
+        if len(full_text.strip()) < 400:
+            raise BridgeValidationError(422, "TEXT_TOO_SHORT", "full_text must be at least 400 characters")
+        body = {
+            "mode": self.config.mode.value,
+            "schema_version": self.config.schema_version,
+            "lease_id": lease_id,
+            "fencing_token": fencing_token,
+            "expected_revision": expected_revision,
+            "source_url": source_url,
+            "observed_at": observed_at,
+            "full_text": full_text,
+        }
+        return self._request("POST", f"/v3/jobs/{job_id}/jd", json_body=body, idempotency_key=idempotency_key)
+
+    def fetch_pack(
+        self,
+        job_id: int,
+        lease_id: str,
+        fencing_token: int,
+        expected_revision: int,
+    ) -> ApplicationPack:
+        """GET /v3/jobs/{id}/pack — retrieve signed 5-minute V18 pack metadata."""
+        params = {
+            "mode": self.config.mode.value,
+            "lease_id": lease_id,
+            "fencing_token": fencing_token,
+            "expected_revision": expected_revision,
+        }
+        data = self._request("GET", f"/v3/jobs/{job_id}/pack", params=params)
+        files = tuple(
+            PackFile(
+                kind=str(item["kind"]),
+                name=str(item["name"]),
+                sha256=str(item["sha256"]),
+                url=str(item["url"]),
+            )
+            for item in data.get("files", [])
+        )
+        return ApplicationPack(
+            job_id=int(data["job_id"]),
+            application_id=int(data["application_id"]),
+            revision=int(data["revision"]),
+            apply_url=str(data["apply_url"]),
+            cv_version=int(data["cv_version"]),
+            master=str(data["master"]),
+            content_hash=str(data["content_hash"]),
+            files=files,
+            expires_at=str(data["expires_at"]),
+        )
+
+    def download_pack_file(self, pack_file: PackFile) -> bytes:
+        """Download a signed pack file into memory and verify its SHA-256 checksum."""
+        if not pack_file.url.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
+            raise BridgeValidationError(422, "BAD_PACK_URL", "Unsupported signed file URL scheme")
+        if pack_file.url.startswith("http://") and not self.config.allow_insecure_loopback:
+            raise BridgeValidationError(422, "BAD_PACK_URL", "Signed pack URL must use https://")
+        resp = self._client.get(pack_file.url)
+        if resp.status_code != 200:
+            raise BridgeError(resp.status_code, "PACK_DOWNLOAD_FAILED")
+        raw = resp.content
+        actual_hash = hashlib.sha256(raw).hexdigest()
+        if actual_hash.lower() != pack_file.sha256.lower():
+            raise BridgeValidationError(422, "SHA256_MISMATCH", f"Pack file hash mismatch for {pack_file.kind}")
+        return raw
+
+    def report_result(
+        self,
+        job_id: int,
+        lease_id: str,
+        fencing_token: int,
+        expected_revision: int,
+        *,
+        outcome: str,
+        observed_at: str,
+        receipt: dict[str, Any] | None = None,
+        source: str | None = None,
+        application_id: int | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """POST /v3/jobs/{id}/result — record final job outcome and end lease."""
+        if outcome not in {"SUBMITTED_UNVERIFIED", "APPLIED_CONFIRMED", "WAITING_USER", "CLOSED"}:
+            raise BridgeValidationError(422, "BAD_OUTCOME", f"Unsupported outcome: {outcome}")
+        _validate_receipt_for_mode(self.config.mode, outcome, receipt)
+        body: dict[str, Any] = {
+            "mode": self.config.mode.value,
+            "schema_version": self.config.schema_version,
+            "lease_id": lease_id,
+            "fencing_token": fencing_token,
+            "expected_revision": expected_revision,
+            "outcome": outcome,
+            "observed_at": observed_at,
+            "receipt": receipt,
+        }
+        if source is not None:
+            body["source"] = source
+        if application_id is not None:
+            body["application_id"] = application_id
+        return self._request("POST", f"/v3/jobs/{job_id}/result", json_body=body, idempotency_key=idempotency_key)
+
+    def release(
+        self,
+        job_id: int,
+        lease_id: str,
+        fencing_token: int,
+        *,
+        reason: str,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """POST /v3/jobs/{id}/release — return lease (UNCERTAIN routes to human reconciliation)."""
+        if reason not in {"NOT_STARTED", "STOPPED_BEFORE_SUBMIT", "UNCERTAIN"}:
+            raise BridgeValidationError(422, "BAD_REASON", f"Unsupported release reason: {reason}")
+        body = {
+            "mode": self.config.mode.value,
+            "schema_version": self.config.schema_version,
+            "lease_id": lease_id,
+            "fencing_token": fencing_token,
+            "reason": reason,
+        }
+        return self._request("POST", f"/v3/jobs/{job_id}/release", json_body=body, idempotency_key=idempotency_key)

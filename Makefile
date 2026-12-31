@@ -11,7 +11,7 @@ test:
 lint:
 	uv run --no-sync ruff check . && uv run --no-sync ruff format --check . && uv run --no-sync mypy
 security-check:
-	uv run --no-sync python scripts/secret_scan.py && uv run --no-sync bandit -q -r src scripts -s B101,B404,B603,B607,B608
+	uv run --no-sync python scripts/secret_scan.py && uv run --no-sync bandit -q -r src scripts operators -s B101,B404,B603,B607,B608
 smoke seed-demo:
 	DRY_RUN=true $(RUN) python scripts/demo.py
 run-local:
