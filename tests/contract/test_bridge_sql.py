@@ -24,9 +24,9 @@ NOW = "2026-12-31T07:00:00Z"
 
 
 class Agent:
-    def __init__(self, conn, operator="pc", scopes=ALL, mode="DRY_RUN"):
+    def __init__(self, conn, operator="pc", scopes=ALL, mode="DRY_RUN", world="DRY_RUN"):
         self.conn, self.operator, self.mode = conn, operator, mode
-        self.token = db.scalar(conn, "select issue_token(%s, %s, 1)", (operator, scopes))
+        self.token = db.scalar(conn, "select issue_token(%s, %s, 1, %s)", (operator, scopes, world))
         conn.commit()
 
     def call(self, method, path, query=None, body=None, key=None, conn=None):
@@ -328,6 +328,10 @@ def test_dry_and_live_never_mix(conn, ready, settings):
     # the live world starts empty and takes no simulated receipt
     conn.execute("update automation_state set bridge_mode = 'LIVE'")
     agent.mode = "LIVE"
+    # a DRY_RUN token does not follow the bridge into the live world, whatever it asks
+    assert agent.get("/v3/queue") == agent.get("/v3/doctor") == (403, {"error": "MODE_MISMATCH"})
+    assert agent.claim(job, item["revision"]) == (403, {"error": "MODE_MISMATCH"})
+    agent = Agent(conn, mode="LIVE", world="LIVE")
     assert agent.get("/v3/queue")[1]["items"] == []
     live = dataclasses.replace(settings, dry_run=False, candidate_email="p@example.com", candidate_phone="+90 000")
     from aky_job_engine.adapters.storage import LocalStorage
@@ -390,7 +394,7 @@ def test_the_http_role_can_call_one_function_only(conn, ready):
     conn.execute("set role aky_bridge")
     conn.commit()
     assert agent.get("/v3/doctor")[0] == 200
-    for sql in ("select 1 from aky.applications", "select 1 from aky.api_tokens", "select aky.issue_token('x', '{read}')",
+    for sql in ("select 1 from aky.applications", "select 1 from aky.api_tokens", "select aky.issue_token('x', '{read}')", "select aky.bridge_core('', 'GET', '/v3/doctor', '{}', '{}', null)",
                 "update aky.automation_state set global_state = 'RUNNING'", "select * from aky.bridge_jobs(true)"):  # fmt: skip
         with pytest.raises(InsufficientPrivilege):
             conn.execute(sql)

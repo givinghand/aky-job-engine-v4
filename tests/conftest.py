@@ -5,6 +5,7 @@ import sys
 import uuid
 from pathlib import Path
 
+import httpx
 import psycopg
 import pytest
 
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from aky_job_engine import database as db
 from aky_job_engine.settings import Settings
 
+_REAL_REQUEST = httpx.HTTPTransport.handle_request
 ADMIN = os.environ.get("TEST_DATABASE_URL", "")
 SECRETS = ("DATABASE_URL", "SUPABASE_URL", "SUPABASE_STORAGE_CREDENTIAL", "TODOIST_API_TOKEN", "HUNTER_API_KEY",
            "GMAIL_APP_PASSWORD",
@@ -32,6 +34,18 @@ def clean_env(monkeypatch, tmp_path):
         raise AssertionError("NETWORK_CALL_IN_TEST")
 
     monkeypatch.setattr("httpx.HTTPTransport.handle_request", refuse)
+
+
+@pytest.fixture
+def allow_loopback_httpx(clean_env, monkeypatch):
+    """Lets httpx reach 127.0.0.1 and nothing else."""
+
+    def guarded(self, request):
+        if request.url.host not in {"127.0.0.1", "localhost"}:
+            raise AssertionError(f"EXTERNAL_NETWORK_CALL_IN_TEST:{request.url.host}")
+        return _REAL_REQUEST(self, request)
+
+    monkeypatch.setattr("httpx.HTTPTransport.handle_request", guarded)
 
 
 def _url(name: str) -> str:

@@ -117,11 +117,14 @@ class OperatorConfig:
         def get(name: str, default: str = "") -> str:
             return os.environ.get(name) or file_env.get(name, default)
 
-        raw_mode = mode.value if mode is not None else get("AKY_OPERATOR_MODE", "DRY_RUN").upper()
+        named = {v for v in (get("AKY_MODE").upper(), get("AKY_OPERATOR_MODE").upper()) if v}
+        if mode is None and len(named) > 1:
+            raise ValueError("AKY_MODE and AKY_OPERATOR_MODE disagree")
+        raw_mode = mode.value if mode is not None else (named.pop() if named else "DRY_RUN")
         try:
             resolved_mode = OperatorMode(raw_mode)
         except ValueError as exc:
-            raise ValueError(f"Unsupported AKY_OPERATOR_MODE: {raw_mode!r}") from exc
+            raise ValueError(f"Unsupported AKY_MODE: {raw_mode!r}") from exc
 
         default_id = "cloud-op" if runtime is RuntimeTarget.CLOUD else "local-op"
         resolved_id = operator_id or get("AKY_OPERATOR_ID", default_id)

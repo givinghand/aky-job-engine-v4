@@ -8,7 +8,7 @@ subscription_tier: google_ai_pro
 defaults:
   mode: DRY_RUN
   schema_version: "3.0"
-  operator_id: cloud-op
+  operator_id: antigravity-cloud-v4
   queue_limit: 10
   timeout_seconds: 30
   max_retries: 3
@@ -35,6 +35,8 @@ secrets_and_credentials:
   # Supplied exclusively via Remote Agents Environment Variables / Network Secrets.
   bridge_url_env: AKY_BRIDGE_URL
   bridge_token_env: AKY_BRIDGE_TOKEN
+  operator_id_env: AKY_OPERATOR_ID # must equal the id the token was issued for
+  mode_env: AKY_MODE
   never_commit_patterns:
     - ".env"
     - "*.pdf"

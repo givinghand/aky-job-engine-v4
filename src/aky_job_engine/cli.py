@@ -289,9 +289,25 @@ def _scheduler(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, A
 
 def _bridge_check(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     """Is the Edge Function up, open to its own tokens and connected to the database? Asks with a token that cannot exist."""
-    from .adapters.bridge import check
+    from .adapters.bridge import find
 
-    return {"bridge": check(s.supabase_url)}
+    return {"bridge": find(s.supabase_url)}
+
+
+def _bridge_test(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.bridge import address, find
+    from .pipelines import bridge_test
+
+    names = [name for name, state in find(s.supabase_url).items() if state == "READY"]
+    if not names:
+        raise RuntimeError("NO_BRIDGE_ANSWERS")
+    return {"function": names[0]} | bridge_test.run(conn, address(s.supabase_url, names[0]))
+
+
+def _counters(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .pipelines import bridge_test
+
+    return bridge_test.counters(conn)
 
 
 def _engine(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -469,6 +485,8 @@ def parser() -> argparse.ArgumentParser:
     cmd("upload-profile", _upload_profile).add_argument("folder")
     cmd("check-profile", _check_profile)
     cmd("bridge-check", _bridge_check)
+    cmd("bridge-test", _bridge_test)
+    cmd("counters", _counters)
     c = cmd("bridge-mode", _bridge_mode)
     c.add_argument("mode", choices=["DRY_RUN", "LIVE"])
     c.add_argument("--confirm", default="")
@@ -502,9 +520,9 @@ def parser() -> argparse.ArgumentParser:
 
 
 # Read-only, or work on another database (the restore drill): neither the work lock nor the active-engine rule applies.
-UNGUARDED = {"report", "doctor", "bridge-check", "check-profile", "restore"}
+UNGUARDED = {"report", "doctor", "bridge-check", "counters", "check-profile", "restore"}
 # Commands that never look at the candidate's texts, so they run without fetching the private profile.
-NO_PROFILE = {"backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode",
+NO_PROFILE = {"backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "counters",
               "init-storage", "upload-profile", "stop", "resume", "receipt", "not-submitted", "set-domain"}  # fmt: skip
 
 
