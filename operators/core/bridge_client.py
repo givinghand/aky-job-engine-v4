@@ -369,6 +369,38 @@ class OperatorBridgeClient:
             body["requisition_id"] = requisition_id
         return self._request("POST", "/v3/intake", json_body=body, idempotency_key=idempotency_key)
 
+    # --- Batches: work that outlives the machine ---
+
+    def _write(self, path: str, **fields: Any) -> dict[str, Any]:
+        base = {"mode": self.config.mode.value, "schema_version": self.config.schema_version}
+        return self._request("POST", path, json_body=base | fields)
+
+    def open_batch(self, max_jobs: int) -> dict[str, Any]:
+        """POST /v3/batches — goes on with the open batch of this operator, or starts one."""
+        return self._write("/v3/batches", operator_id=self.config.operator_id, max_jobs=max_jobs)
+
+    def pause_batch(self, batch_id: str, reason: str) -> dict[str, Any]:
+        """POST /v3/batches/{id}/pause — says why the machine stops. The batch stays open."""
+        return self._write(f"/v3/batches/{batch_id}/pause", reason=reason)
+
+    def submitting(self, job_id: int, lease_id: str, fencing_token: int) -> dict[str, Any]:
+        """POST /v3/jobs/{id}/submitting — the last question before the submit button. A refusal means: do not press."""
+        return self._write(f"/v3/jobs/{job_id}/submitting", lease_id=lease_id, fencing_token=fencing_token)
+
+    def handoff(
+        self,
+        job_id: int,
+        lease_id: str,
+        fencing_token: int,
+        code: str,
+        questions: tuple[dict[str, str | None], ...] = (),
+    ) -> dict[str, Any]:
+        """POST /v3/jobs/{id}/handoff — nothing was sent and a person goes on."""
+        extra = {"questions": list(questions)} if questions else {}
+        return self._write(
+            f"/v3/jobs/{job_id}/handoff", lease_id=lease_id, fencing_token=fencing_token, code=code, **extra
+        )
+
     # --- Job lifecycle endpoints ---
 
     def claim(
@@ -376,15 +408,18 @@ class OperatorBridgeClient:
         job_id: int,
         expected_revision: int,
         *,
+        batch_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> LeaseHandle:
         """POST /v3/jobs/{id}/claim — acquire an authoritative 15-minute DB lease."""
-        body = {
+        body: dict[str, Any] = {
             "mode": self.config.mode.value,
             "schema_version": self.config.schema_version,
             "expected_revision": expected_revision,
             "operator_id": self.config.operator_id,
         }
+        if batch_id is not None:
+            body["batch_id"] = batch_id
         data = self._request("POST", f"/v3/jobs/{job_id}/claim", json_body=body, idempotency_key=idempotency_key)
         return LeaseHandle(
             job_id=int(data["job_id"]),

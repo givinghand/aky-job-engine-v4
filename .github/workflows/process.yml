@@ -30,6 +30,7 @@ jobs:
       CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
       CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      CV_CLEANUP_DELETE: ${{ vars.CV_CLEANUP_DELETE || 'false' }}
       APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'true' }}
       TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
@@ -45,6 +46,6 @@ jobs:
       - uses: ./.github/actions/setup-engine
         with: {database-url: "${{ secrets.DATABASE_URL }}"}
       - name: Score, build documents, route applications
-        run: python -m aky_job_engine.cli process --limit 15
+        run: python -m aky_job_engine.cli process
       - if: always() && env.DATABASE_URL != ''
         uses: ./.github/actions/save-state

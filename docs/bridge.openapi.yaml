@@ -476,6 +476,177 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Release'
+  /v3/batches:
+    post:
+      summary: Start a batch, or go on with the open one; a machine before this one loses it
+      x-scope: claim
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Batch'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchOpen'
+  /v3/batches/{id}/pause:
+    post:
+      summary: Say why this machine stops; the batch stays open
+      x-scope: claim
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchPaused'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchPause'
+  /v3/jobs/{id}/submitting:
+    post:
+      summary: Last question before the submit button; a refusal means do not press
+      x-scope: result
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmittingDone'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Submitting'
+  /v3/jobs/{id}/handoff:
+    post:
+      summary: Nothing was sent and a person goes on
+      x-scope: result
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandoffDone'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Handoff'
 components:
   securitySchemes:
     token:
@@ -744,6 +915,9 @@ components:
           type: integer
         operator_id:
           type: string
+        batch_id:
+          type: string
+          description: Claims the job as part of this open batch
     Lease:
       type: object
       additionalProperties: false
@@ -1059,6 +1233,177 @@ components:
           enum:
           - RELEASED
           - RECONCILIATION
+    BatchOpen:
+      type: object
+      additionalProperties: false
+      required: [mode, schema_version, operator_id]
+      properties:
+        mode:
+          type: string
+          enum: [DRY_RUN]
+        schema_version:
+          type: string
+          enum: ['3.0']
+        operator_id:
+          type: string
+        max_jobs:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+    Batch:
+      type: object
+      additionalProperties: false
+      required: [batch_id, state, resumed, items, answers, by_hand, counters]
+      properties:
+        batch_id:
+          type: string
+        state:
+          type: string
+          enum: [OPEN, DONE]
+        resumed:
+          type: integer
+          description: How many machines had this batch before
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchItem'
+        answers:
+          type: object
+          description: Names of the answers in the owner's bank, never the answers
+          additionalProperties:
+            type: string
+            enum: [APPROVED, ASK_OWNER]
+        by_hand:
+          type: object
+          description: Ready jobs that are not for the operator, counted by reason
+          additionalProperties:
+            type: integer
+        counters:
+          type: object
+          description: REAL and SIMULATED results, never in one number
+    BatchItem:
+      type: object
+      additionalProperties: false
+      required: [job_id, revision, url, attempts, outcome, code, busy]
+      properties:
+        job_id:
+          type: integer
+        revision:
+          type: integer
+        url:
+          type: string
+          nullable: true
+        attempts:
+          type: integer
+        outcome:
+          type: string
+          nullable: true
+          enum: [APPLIED_CONFIRMED, SUBMITTED_UNVERIFIED, UNCERTAIN, WAITING_USER, HANDOFF, CLOSED, SKIPPED, null]
+        code:
+          type: string
+        busy:
+          type: boolean
+          description: A lease is still open on this job
+    BatchPause:
+      type: object
+      additionalProperties: false
+      required: [mode, schema_version, reason]
+      properties:
+        mode:
+          type: string
+          enum: [DRY_RUN]
+        schema_version:
+          type: string
+          enum: ['3.0']
+        reason:
+          type: string
+          enum: [TIME_LIMIT, QUOTA, INTERRUPTED, BRIDGE_ERROR]
+    BatchPaused:
+      type: object
+      additionalProperties: false
+      required: [batch_id, state, left]
+      properties:
+        batch_id:
+          type: string
+        state:
+          type: string
+          enum: [OPEN]
+        left:
+          type: integer
+    Submitting:
+      type: object
+      additionalProperties: false
+      required: [mode, schema_version, lease_id, fencing_token]
+      properties:
+        mode:
+          type: string
+          enum: [DRY_RUN]
+        schema_version:
+          type: string
+          enum: ['3.0']
+        lease_id:
+          type: string
+        fencing_token:
+          type: integer
+    SubmittingDone:
+      type: object
+      additionalProperties: false
+      required: [job_id, lease_id, expires_at]
+      properties:
+        job_id:
+          type: integer
+        lease_id:
+          type: string
+        expires_at:
+          type: string
+    Handoff:
+      type: object
+      additionalProperties: false
+      required: [mode, schema_version, lease_id, fencing_token, code]
+      properties:
+        mode:
+          type: string
+          enum: [DRY_RUN]
+        schema_version:
+          type: string
+          enum: ['3.0']
+        lease_id:
+          type: string
+        fencing_token:
+          type: integer
+        code:
+          type: string
+          enum: [CAPTCHA, MFA, LOGIN_REQUIRED, ACCESS_DENIED, UNSUPPORTED_AUTH, UNKNOWN_QUESTION, FORM_NOT_UNDERSTOOD, ALREADY_APPLIED]
+        questions:
+          type: array
+          description: Only with UNKNOWN_QUESTION
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            required: [question]
+            properties:
+              question:
+                type: string
+                maxLength: 300
+              key:
+                type: string
+                nullable: true
+    HandoffDone:
+      type: object
+      additionalProperties: false
+      required: [job_id, application_id, status, code]
+      properties:
+        job_id:
+          type: integer
+        application_id:
+          type: integer
+        status:
+          type: string
+          enum: [HANDOFF]
+        code:
+          type: string
     Error:
       type: object
       additionalProperties: false
@@ -1079,7 +1424,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     E403:
-      description: SCOPE_MISSING, MODE_MISMATCH, OPERATOR_MISMATCH, STOPPED
+      description: SCOPE_MISSING, MODE_MISMATCH, OPERATOR_MISMATCH, STOPPED, MOTOR_OFF
       content:
         application/json:
           schema:
@@ -1091,7 +1436,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     E409:
-      description: LEASE_LOST, LEASE_HELD, REVISION_CHANGED, PACK_STALE, NEEDS_RECONCILIATION, IDEMPOTENCY_KEY_REUSED and similar
+      description: LEASE_LOST, LEASE_HELD, BATCH_NOT_YOURS, SUBMITTING_NOT_ANNOUNCED, CHANNEL_NOT_PERMITTED, REVISION_CHANGED, PACK_STALE, NEEDS_RECONCILIATION, IDEMPOTENCY_KEY_REUSED and similar
       content:
         application/json:
           schema:

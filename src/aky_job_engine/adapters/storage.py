@@ -17,6 +17,7 @@ class StorageError(RuntimeError):
 class Storage(Protocol):
     def put(self, key: str, raw: bytes, mime: str) -> None: ...
     def get(self, key: str) -> bytes: ...
+    def delete(self, key: str) -> None: ...
 
 
 class LocalStorage:
@@ -36,6 +37,9 @@ class LocalStorage:
 
     def get(self, key: str) -> bytes:
         return self._path(key).read_bytes()
+
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
 
 
 class SupabaseStorage:
@@ -68,6 +72,9 @@ class SupabaseStorage:
 
     def get(self, key: str) -> bytes:
         return self._call("GET", f"/object/authenticated/{BUCKET}/{key}").content
+
+    def delete(self, key: str) -> None:
+        self._call("DELETE", f"/object/{BUCKET}/{key}")
 
     def signed_url(self, key: str, seconds: int = 900) -> str:
         path = self._call("POST", f"/object/sign/{BUCKET}/{key}", json={"expiresIn": min(seconds, 3600)}).json()[

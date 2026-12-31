@@ -90,6 +90,7 @@ def restore(conn: Conn, content: dict[str, Any]) -> dict[str, int]:
         raise RuntimeError("TARGET_NOT_EMPTY")
     conn.execute("delete from aky.automation_state")
     conn.execute("delete from aky.schedule_config")
+    conn.execute("delete from aky.motors")
     counts = {}
     # The guard checks live transitions; restored rows were checked when they were written.
     conn.execute("alter table aky.outreach disable trigger outreach_guard")

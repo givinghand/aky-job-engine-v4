@@ -20,6 +20,11 @@ import yaml
 from aky_job_engine import database as db
 from aky_job_engine.pipelines import bridge_test, classify, submit, tailor
 from aky_job_engine.settings import ROOT
+from operators.core.batch import BatchOperator
+from operators.core.bridge_client import OperatorBridgeClient
+from operators.core.config import OperatorConfig
+from operators.core.form_portal import FormPortalSubmitter
+from operators.core.synthetic_portal import SyntheticPortalServer
 
 DENO = shutil.which("deno")
 SPEC = yaml.safe_load((ROOT / "docs/bridge.openapi.yaml").read_text(encoding="utf-8"))
@@ -139,8 +144,17 @@ def test_the_contract_over_http(server, conn):
 
 
 def test_every_path_of_the_contract_exists():
-    want = {"/v3/token", "/v3/doctor", "/v3/queue", "/v3/intake", "/v3/status"} | {
-        f"/v3/jobs/{{id}}/{x}" for x in ("claim", "heartbeat", "jd", "pack", "result", "release")
+    want = {
+        "/v3/token",
+        "/v3/doctor",
+        "/v3/queue",
+        "/v3/intake",
+        "/v3/status",
+        "/v3/batches",
+        "/v3/batches/{id}/pause",
+    } | {
+        f"/v3/jobs/{{id}}/{x}"
+        for x in ("claim", "heartbeat", "jd", "pack", "result", "release", "submitting", "handoff")
     }
     assert set(SPEC["paths"]) == want and SPEC["info"]["version"] == "3.0"
 
@@ -192,3 +206,46 @@ def test_a_service_identity_over_http(server, conn, allow_loopback_httpx):
     fits("AccessToken", grant)
     assert db.scalar(conn, "select count(*) from audit_log where safe_metadata::text ~ 'aky_[0-9a-f]'") == 0
     assert secret not in json.dumps(bridge_test.counters(conn))
+
+
+def test_the_batch_check_passes_and_leaves_no_trace(server, conn, allow_loopback_httpx):
+    call, log, _ = server
+    for _ in range(2):  # a second run must not trip over what the first one left
+        out = bridge_test.run_batch(conn, call.url, loopback=True)
+        assert set(out["checks"].values()) == {"PASS"}, out["checks"]
+    assert len(out["checks"]) >= 16
+    assert db.scalar(conn, "select count(*) from applications where channel = 'BROWSER'") == 0
+    assert db.scalar(conn, "select count(*) from batches where state = 'OPEN'") == 0
+    seen = db.one(conn, "select effective, runs_7d from motor_status() where motor = 'browser'")
+    assert seen == {"effective": "READY", "runs_7d": 0}  # a test is no motor run
+    assert "aky_" not in json.dumps(out) and "aky_" not in log.read_text()
+
+
+def test_the_standard_start_over_http_with_an_end_in_the_middle(server, conn, allow_loopback_httpx):
+    """The operator's own batch code, the deployed function, the real documents and the synthetic portal."""
+    call, _, _ = server
+    secret = db.scalar(conn, "select create_service('cloud')")
+    conn.execute("update applications set channel = 'BROWSER'")
+    conn.commit()
+    config = OperatorConfig(call.url, operator_id="cloud", service_secret=secret, allow_insecure_loopback=True)
+    with SyntheticPortalServer() as portal:
+        wanted = [r["job_id"] for r in conn.execute("select job_id from applications order by job_id").fetchall()]
+        conn.commit()
+        portal.state.questions[str(wanted[0])] = [{"label": "Notice period"}]
+        portal.state.faults[str(wanted[1])] = "captcha"
+        asked = iter([None])
+        with OperatorBridgeClient(config) as first:
+            one = BatchOperator(
+                first, FormPortalSubmitter(portal.base_url), should_stop=lambda: next(asked, "QUOTA")
+            ).run()
+        with OperatorBridgeClient(config) as second:
+            two = BatchOperator(second, FormPortalSubmitter(portal.base_url)).run()
+        assert len(portal.state.submitted_jobs) == 2
+    assert (one.state, one.code, len(one.jobs), one.left) == ("PAUSED", "QUOTA", 1, 3)
+    assert (two.state, two.resumed, len(two.jobs)) == ("DONE", True, 3), two
+    assert one.simulated + two.simulated == {"applied_confirmed": 2, "handoff": 2}
+    assert two.counters["REAL"]["confirmed"] == 0 and two.real_applications == 0
+    assert db.scalar(conn, "select count(*) from form_questions where answered_at is null") == 1
+    assert db.scalar(conn, "select count(*) from applications where channel_reason = 'GATE_CAPTCHA'") == 1
+    batch = call("POST", "/v3/batches", {"mode": "DRY_RUN", "schema_version": "3.0", "operator_id": "pc", "max_jobs": 3}, "key-batch-9")[1]  # fmt: skip
+    fits("Batch", batch)

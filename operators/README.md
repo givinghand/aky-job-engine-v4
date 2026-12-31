@@ -14,6 +14,10 @@ and single central queue without duplicating CV generation, Gmail, collectors, o
   - `pdf_upload.py`: In-memory `Buffer` PDF validation, V18 SHA-256 pack verification, Playwright `setInputFiles({name, mimeType, buffer})` payload builder, and multipart encoder
   - `auth.py`: Modular authentication adapters (OAuth2 / documented session tokens), restricted-platform `MANUAL_HANDOFF`, `AUTH_REQUIRED` on expiry, CAPTCHA/MFA hard-stop, and per-platform fault isolation
   - `workflow.py`: Shared execution loop with duplicate-application prevention and DRY_RUN/LIVE isolation
+  - `batch.py`: Batch operator: works through a list, isolates failing jobs, pauses and resumes; the state lives in the database
+  - `answers.py`: Form question to the name of an approved answer; no match means that the owner is asked
+  - `browser_portal.py`, `form_portal.py`: DRY_RUN drivers for the synthetic portal, with Chrome (Playwright) or without a browser
+  - `rehearsal.py`: Ten invented applications with faults and a stop in the middle
   - `synthetic_portal.py`: Cross-platform loopback synthetic career portal for automated E2E tests
 - `operators/cloud/`: Cloud-First executor targeting Google-managed Remote Agents (`runner.py`, `remote_agent_config.yaml`)
 - `operators/local/`: Optional Linux/Windows workstation executor (`runner.py`, zero PowerShell requirement)
@@ -35,6 +39,17 @@ uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN doctor
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN status
 uv run --no-sync python -m operators.cli --runtime cloud --mode DRY_RUN queue --limit 10
 ```
+
+## Batch: the standard start
+
+```bash
+uv run --no-sync python -m operators.cli go                      # start, or go on with the open batch
+uv run --no-sync python -m operators.cli go --max-jobs 25 --max-minutes 40
+uv run --no-sync python -m operators.cli rehearsal               # no bridge, no secret
+```
+
+In Antigravity the skill `.agents/skills/aky-batch` holds this command: write `/aky-batch`, or `/goal aky-batch becerisini uygula, DONE olana kadar sürdür`.
+Exit codes: 0 `DONE`, 3 `PAUSED` (run again), 2 `BLOCKED`, 1 `ERROR`. The rules of a batch are in `docs/BRIDGE.md`, the switches in `docs/MOTORS.md`.
 
 ## Guardrails
 

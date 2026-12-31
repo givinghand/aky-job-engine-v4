@@ -218,7 +218,9 @@ def run(
     max_new: int = 300,
     force: bool = False,
     collectors: dict[str, Callable[..., Batch]] | None = None,
+    boards: bool | None = None,
 ) -> dict[str, int]:
+    """`boards`: only the boards of single companies (True), only sources that carry many companies (False), or both."""
     sync_registry(conn)
     conn.commit()
     table = collectors or COLLECTORS
@@ -236,6 +238,8 @@ def run(
         if (
             only not in ("all", src["id"]) or not src["permitted"] or src.get("passive")
         ):  # passive: filled by mail or by hand
+            continue
+        if boards is not None and boards != bool(src["company"]):
             continue
         # Due by last success, not by clock: a skipped schedule is caught up by the next run.
         due = force or scalar(

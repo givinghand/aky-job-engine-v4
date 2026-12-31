@@ -18,6 +18,8 @@ dependencies = [
 [project.scripts]
 aky-operator = "operators.cli:main"
 [project.optional-dependencies]
+# Only for the operator that fills forms. The engine's own runs do not install it.
+browser = ["playwright>=1.49"]
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "bandit>=1.7", "pip-audit>=2.7", "types-PyYAML", "types-defusedxml"]
 [build-system]

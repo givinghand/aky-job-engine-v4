@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -15,9 +16,11 @@ from pathlib import Path
 from typing import Any
 
 from operators.core.auth import AuthRegistry
+from operators.core.batch import BatchOperator
 from operators.core.bridge_client import BridgeError, OperatorBridgeClient
 from operators.core.config import OperatorConfig, OperatorMode, RuntimeTarget
 from operators.core.pdf_upload import generate_synthetic_v18_sized_pdf, prepare_in_memory_pdf
+from operators.core.rehearsal import open_driver, rehearse
 from operators.core.session import default_session_file
 from operators.core.synthetic_portal import SyntheticPortalServer, SyntheticPortalSubmitter
 from operators.core.workflow import PortalSubmissionRequest
@@ -123,6 +126,13 @@ def _build_parser() -> argparse.ArgumentParser:
     auth_cmd.add_argument("--platform", required=True)
     auth_cmd.add_argument("--url", default="")
 
+    go = sub.add_parser("go", help="The standard start: works through the batch, or goes on with the open one")
+    go.add_argument("--max-jobs", type=int, default=10, help="jobs per batch, 1 to 50")
+    go.add_argument("--max-minutes", type=float, default=25.0, help="stops in good order after this time")
+    go.add_argument("--driver", choices=["auto", "browser", "form"], default="auto")
+    rehearsal = sub.add_parser("rehearsal", help="Ten invented applications on this machine; no bridge, no secret")
+    rehearsal.add_argument("--driver", choices=["auto", "browser", "form"], default="auto")
+
     sub.add_parser("synthetic-selftest", help="Run offline synthetic portal + V18-sized Buffer PDF self-test")
     return parser
 
@@ -176,6 +186,36 @@ def _run_synthetic_selftest() -> dict[str, Any]:
         "pdf_sha256_matched": resp.pdf_sha256_echo == payload.sha256,
         "real_application_sent": False,
     }
+
+
+NEXT = {
+    "DONE": "Finished. Nothing is left that this operator may do.",
+    "PAUSED": "Work is left. Run the same command again; it goes on where it stopped.",
+    "BLOCKED": "Stopped by a switch or a permission. Do not retry. Report the code to the owner.",
+    "ERROR": "The bridge did not answer as expected. Run the same command once more; if the code comes back, report it.",
+}
+EXIT = {"DONE": 0, "PAUSED": 3, "BLOCKED": 2, "ERROR": 1}
+
+
+def _go(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if not 1 <= args.max_jobs <= 50:
+        raise ValueError("--max-jobs must be 1 to 50")
+    cfg = _config_from_args(args)
+    if cfg.mode is not OperatorMode.DRY_RUN:
+        raise ValueError("Batches work in DRY_RUN only")
+    ended: list[str] = []
+    before = signal.signal(signal.SIGTERM, lambda *_: ended.append("INTERRUPTED"))  # finish this job, then pause
+    try:
+        # DRY_RUN: every form is the synthetic one on this machine. No page of an employer is opened.
+        with OperatorBridgeClient(cfg) as bridge, SyntheticPortalServer() as portal:
+            name, opened = open_driver(portal.base_url, args.driver)
+            with opened as submitter:
+                operator = BatchOperator(bridge, submitter, should_stop=lambda: ended[0] if ended else None)
+                report = operator.run(args.max_jobs, args.max_minutes)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    out = {"mode": cfg.mode.value, "driver": name} | report.as_dict() | {"next": NEXT[report.state]}
+    return out, EXIT[report.state]
 
 
 def _dispatch_bridge(args: argparse.Namespace) -> dict[str, Any]:
@@ -263,11 +303,18 @@ def _dispatch_bridge(args: argparse.Namespace) -> dict[str, Any]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
+    out: dict[str, Any]
     args = parser.parse_args(list(argv) if argv is not None else None)
+    code = 0
     try:
-        if args.command == "auth-check":
+        if args.command == "go":
+            out, code = _go(args)
+        elif args.command == "rehearsal":
+            out = rehearse(args.driver)
+            code = 0 if out["result"] == "PASS" else 1
+        elif args.command == "auth-check":
             res = AuthRegistry().resolve(args.platform, target_url=args.url)
-            out: dict[str, Any] = {
+            out = {
                 "platform": res.platform,
                 "status": res.status.value,
                 "gate": res.gate.value,
@@ -278,10 +325,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             out = _dispatch_bridge(args)
         print(json.dumps(out, indent=2, sort_keys=True))
-        return 0
+        return code
     except (BridgeError, ValueError) as exc:
-        code = exc.code if isinstance(exc, BridgeError) else "INVALID_CONFIG"
-        print(json.dumps({"error": code, "detail": str(exc)}), file=sys.stderr)
+        error = exc.code if isinstance(exc, BridgeError) else "INVALID_CONFIG"
+        print(json.dumps({"error": error, "detail": str(exc)}), file=sys.stderr)
         return 1
 
 
