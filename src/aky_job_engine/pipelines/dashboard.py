@@ -147,6 +147,19 @@ def check(conn: Conn, project: Project) -> dict[str, Any]:
     )
     expect("anonymous_table_refused", r.status_code in (401, 403, 404, 406), r.status_code)
 
+    # Would a browser on the published page be allowed to ask? (CORS)
+    ask = {"Origin": "https://example.github.io", "Access-Control-Request-Method": "POST",
+           "Access-Control-Request-Headers": "apikey,authorization,content-type"}  # fmt: skip
+    for part, path in {
+        "sign_in": "/auth/v1/token?grant_type=password",
+        "data": "/rest/v1/rpc/aky_dashboard",
+        "files": f"/storage/v1/object/sign/{BUCKET}/jobs/1/v1/a.pdf",
+    }.items():
+        r = project.client.request("OPTIONS", project.base + path, headers=ask)
+        given = {k: r.headers.get(f"access-control-allow-{k}", "").lower() for k in ("origin", "headers")}
+        ok = given["origin"] in ("*", ask["Origin"]) and (given["headers"] == "*" or "apikey" in given["headers"])
+        expect(f"browser_may_ask_{part}", ok, r.status_code)
+
     name = f"panel-check-{secrets.token_hex(8)}"
     email, stranger, password = f"{name}@example.invalid", f"{name}-x@example.invalid", secrets.token_urlsafe(32)
     everyone = "select count(*) from auth.users"

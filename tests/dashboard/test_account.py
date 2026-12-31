@@ -39,7 +39,7 @@ def side(project, monkeypatch):
         )  # the suite forbids httpx to leave the process
         c.request(request.method, request.url.raw_path.decode(), request.content, dict(request.headers))
         r = c.getresponse()
-        return httpx.Response(r.status, content=r.read())
+        return httpx.Response(r.status, content=r.read(), headers=dict(r.getheaders()))
 
     http = dashboard.Project(s, KEY, httpx.Client(transport=httpx.MockTransport(route)))
     http.page = page
