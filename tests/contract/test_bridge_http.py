@@ -173,6 +173,12 @@ def test_the_readiness_test_refuses_a_live_bridge(conn):
 
 def test_a_service_identity_over_http(server, conn, allow_loopback_httpx):
     call, log, _ = server
+    bridge_test.run_auth(conn, call.url, loopback=True)
+    # the same test two hours later: what the first one left must not get in the way
+    conn.execute(
+        "update access_tokens set created_at = created_at - interval '2 hours', expires_at = expires_at - interval '2 hours'"
+    )
+    conn.commit()
     out = bridge_test.run_auth(conn, call.url, loopback=True)
     assert set(out["checks"].values()) == {"PASS"}, out["checks"]
     assert len(out["checks"]) >= 21

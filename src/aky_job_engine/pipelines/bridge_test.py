@@ -204,7 +204,7 @@ def run_auth(conn: Conn, url: str, client: httpx.Client | None = None, loopback:
 
     def age_tokens() -> None:
         conn.execute(
-            """update access_tokens set expires_at = now() - interval '1 second' where session_id in (select s.id from service_sessions s
+            """update access_tokens set expires_at = now() - interval '1 second' where expires_at > now() and session_id in (select s.id from service_sessions s
                join service_credentials c on c.id = s.credential_id where c.operator_id = %s)""",
             (name,),
         )
