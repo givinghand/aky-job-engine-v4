@@ -476,3 +476,9 @@ def test_the_hosted_store_lists_and_deletes():
 def test_no_workflow_keeps_a_document_outside_the_private_bucket():
     for p in (ROOT / ".github").rglob("*.yml"):
         assert "upload-artifact" not in p.read_text(encoding="utf-8"), p.name
+
+
+def test_the_storage_test_touches_only_its_own_file(world):
+    before = world.store.sizes("")
+    assert set(cleanup.storage_test(world.store).values()) == {"PASS"}
+    assert world.store.sizes("") == before

@@ -41,7 +41,7 @@ V18, profil ve yedekler motorun erişebildiği yerde değildir: yalnız paketin 
 
 **Actions → Manual operation**, ilan numarası `id` alanına:
 
-`cv-status` sayılar · `cv-check` her paket yeniden üretilebilir mi, bellekte dener · `cv-restore` silinen dosyaları geri getirir · `cv-hold`, `cv-release` paketi tutar, bırakır · `cv-archive-again` başarısız arşivi yeniden dener
+`cv-status` sayılar · `cv-check` her paket yeniden üretilebilir mi, bellekte dener · `cv-storage-test` gerçek alanda tek bir uydurma dosyayla yazma ve silme denemesi · `cv-restore` silinen dosyaları geri getirir · `cv-hold`, `cv-release` paketi tutar, bırakır · `cv-archive-again` başarısız arşivi yeniden dener
 
 ## Dashboard için hazır veriler
 

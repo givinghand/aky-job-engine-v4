@@ -8,6 +8,7 @@ elsewhere, and every record stays.
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Any
 
 from ..adapters.gmail import Mail
@@ -126,6 +127,25 @@ def run(conn: Conn, s: Settings, store: Storage, limit: int = 100, mail: Mail | 
         "totals": totals,
         "storage": storage,
     }
+
+
+def storage_test(store: Storage) -> dict[str, str]:
+    """Real deletion on the real bucket, with one invented file in a folder of its own. No pack is involved."""
+    folder = f"selftest/{uuid.uuid4().hex}"
+    path, raw = f"{folder}/synthetic.pdf", b"%PDF-1.4 synthetic %%EOF"
+    others = store.sizes("")
+    out = {}
+    try:
+        store.put(path, raw, "application/pdf")
+        out["stored and listed with its size"] = store.sizes(folder) == {path: len(raw)}
+        out["read back unchanged"] = store.get(path) == raw
+    finally:
+        store.delete(path)
+    out["deleted"] = store.sizes(folder) == {}
+    store.delete(path)
+    out["deleting it again is no error"] = True
+    out["every other file is still there"] = store.sizes("") == others
+    return {k: "PASS" if v else "FAIL" for k, v in out.items()}
 
 
 def status(conn: Conn) -> dict[str, Any]:

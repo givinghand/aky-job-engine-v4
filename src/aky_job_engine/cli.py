@@ -188,6 +188,8 @@ def _cv(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
         return cleanup.status(conn)
     if a.action == "check":
         return {"can_be_made_again": packs.check(conn, s, storage(s))}
+    if a.action == "storage-test":
+        return {"storage": cleanup.storage_test(storage(s))}
     if a.job is None:
         raise ValueError("JOB_MISSING")
     if a.action in ("hold", "release"):
@@ -577,7 +579,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--limit", type=int, help="most items per run; 0 goes back to the default")
     c.add_argument("--by", default=actor)
     c = cmd("cv", _cv)
-    c.add_argument("action", choices=["status", "check", "restore", "hold", "release", "archive-again"])
+    c.add_argument("action", choices=["status", "check", "storage-test", "restore", "hold", "release", "archive-again"])
     c.add_argument("--job", type=int)
     c.add_argument("--by", default=actor)
     c = cmd("receipt", _receipt)
