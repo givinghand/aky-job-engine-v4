@@ -1,0 +1,264 @@
+"""Deterministic filter and score. The title says what a job is; single words in the text never reject it."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Any
+
+from ..database import Conn, audit, scalar
+from ..settings import config, data
+from ..state.idempotency import enqueue
+
+VERSION = "rules-7"
+FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
+
+
+@lru_cache
+def _rx(patterns: tuple[str, ...]) -> re.Pattern[str]:
+    return re.compile("|".join(f"(?:{p})" for p in patterns), re.I)
+
+
+def _cfg(name: str) -> re.Pattern[str]:
+    return _rx(tuple(config("search_profiles")[name]))
+
+
+def _hits(name: str, text: str) -> int:
+    return len({m.group(0).lower() for m in _cfg(name).finditer(text)})
+
+
+def family_of(title: str) -> str | None:
+    for name, spec in config("search_profiles")["families"].items():
+        if _rx(tuple(spec["core"])).search(title):
+            return name
+    return None
+
+
+def prefilter(title: str) -> str | None:
+    """Reason a title is out, or None if the posting deserves a full look."""
+    for reason, patterns in config("search_profiles")["excluded_titles"].items():
+        if _rx(tuple(patterns)).search(title):
+            return reason
+    if family_of(title) or _cfg("adjacent").search(title):
+        return None
+    return "UNRELATED_TITLE"
+
+
+def areas() -> tuple[str, ...]:
+    """The active search area: the SEARCH_AREAS variable if set, else search_profiles.yaml of the profile."""
+    raw = [x.strip().upper() for x in os.environ.get("SEARCH_AREAS", "").split(",") if x.strip()]
+    chosen = sorted(set(raw or config("search_profiles")["search_areas"]))
+    if not set(chosen) <= {"ISTANBUL", "REMOTE", "ALL", *config("search_profiles")["regions"]}:
+        raise ValueError("SEARCH_AREAS_UNKNOWN_NAME")
+    return tuple(chosen)
+
+
+def version() -> str:
+    """Rules plus search area: changing either one scores the open postings again."""
+    return f"{VERSION}:{'+'.join(areas())}"
+
+
+def in_istanbul(location: str) -> bool:
+    named = re.search(r"[iıİI]̇?stanbul", location, re.I)
+    district = _cfg("istanbul_asia").search(location) or _cfg("istanbul_europe").search(location)
+    return bool(named or district or not _cfg("other_turkish_cities").search(location))
+
+
+def in_area(location: str, country: str | None, remote: bool) -> bool:
+    active = areas()
+    return (
+        "ALL" in active
+        or (country in active)
+        or ("REMOTE" in active and remote)
+        or ("ISTANBUL" in active and country == "TR" and in_istanbul(location))
+    )
+
+
+def region_of(location: str) -> str | None:
+    if any(_cfg(k).search(location) for k in ("istanbul_asia", "istanbul_europe", "other_turkish_cities")):
+        return "TR"
+    for region, patterns in config("search_profiles")["regions"].items():
+        if _rx(tuple(patterns)).search(location):
+            return region
+    return None
+
+
+@dataclass
+class Score:
+    total: int = 0
+    family: str | None = None
+    country: str | None = None
+    dims: dict[str, int] = field(default_factory=dict)
+    rejected: list[str] = field(default_factory=list)
+    flags: list[str] = field(default_factory=list)
+
+    @property
+    def status(self) -> str:
+        policy = config("policy")
+        if self.rejected or self.total < policy["review_floor"]:
+            return "FILTERED_OUT"
+        blocking = {
+            "SITE_SHARE_UNCLEAR",
+            "LANGUAGE_REQUIREMENT",
+            "UNKNOWN_LOCATION",
+            "NEEDS_JD",
+            "WORK_AUTHORIZATION_UNCLEAR",
+            "LICENCE_REQUIRED",
+            "SENIORITY_UNCLEAR",
+            "POSSIBLE_DUPLICATE",
+            "NO_SPONSORSHIP_STATED",
+            "OTHER_DISCIPLINE",
+        }
+        if self.total < policy["min_job_fit_score"] or blocking & set(self.flags):
+            return "REVIEW_REQUIRED"
+        return "SHORTLISTED"
+
+
+def score(title: str, text: str, location: str, workplace: str | None) -> Score:
+    s = Score(family=family_of(title), country=region_of(location))
+    out = prefilter(title)
+    if out:
+        s.rejected.append(out)
+        return s
+    where = f"{location} {workplace or ''}".lower()
+    domain = _hits("domain_terms", f"{title}\n{text}")
+    if domain < 2 and len(text) >= FULL_TEXT:
+        s.rejected.append("OUT_OF_DOMAIN")
+        return s
+    # A title alone gives a provisional score for the review list. No document is final before the full text is there.
+    if len(text) < FULL_TEXT:
+        s.flags.append("NEEDS_JD")
+
+    site, quantity = _hits("site_signals", text), len(_cfg("quantity_signals").findall(text))
+    if site >= 3:
+        s.rejected.append("SITE_FOCUS")
+    elif site == 2:
+        s.flags.append("SITE_SHARE_UNCLEAR")
+    if quantity >= 4:  # mentioned throughout, so it is the job and not one duty among others
+        s.rejected.append("QUANTITY_FOCUS")
+    no_visa = bool(_cfg("no_sponsorship").search(text)) and not _cfg("sponsorship").search(text)
+    if no_visa and s.country not in (None, "TR"):
+        s.rejected.append("NO_WORK_AUTHORIZATION_PATH")
+    if _cfg("language_requirement").search(f"{title}\n{text}"):
+        s.flags.append("LANGUAGE_REQUIREMENT")
+    # A degree in another field is asked for and civil or construction is never named: a person decides.
+    if _cfg("other_degree").search(text) and not _cfg("own_degree").search(text):
+        s.flags.append("OTHER_DISCIPLINE")
+    if _cfg("mandatory_licence").search(text):
+        s.flags.append("LICENCE_REQUIRED")
+
+    role = 40 if s.family else 26
+    if not s.family:
+        body = [n for n, spec in config("search_profiles")["families"].items() if _rx(tuple(spec["core"])).search(text)]
+        role += min(8, 4 * len(body))
+        s.family = body[0] if body else "PROJECT_CONTROLS_PMO"
+    office = max(0, min(25, 17 + min(8, 2 * _hits("office_signals", f"{where} {text}")) - 7 * site))
+    # "Remote, Philippines" is still tied to a country we do not know; only an open remote job is not.
+    place_left = re.sub(
+        r"\b(remote|worldwide|anywhere|global(ly)?|international|hybrid|or|and)\b|[^\w]", "", location, flags=re.I
+    )
+    remote = "remote" in where and (s.country is not None or not place_left)
+    if s.country == "TR":
+        asia, europe = _cfg("istanbul_asia").search(location), _cfg("istanbul_europe").search(location)
+        istanbul = re.search(r"i̇?stanbul", location, re.I)
+        place = 15 if asia else 14 if europe or istanbul else 11
+    elif remote and s.country in (None, "EU", "ME", "UK"):
+        place = 11
+    else:
+        place = {"EU": 9, "UK": 9, "ME": 9, "ANZ": 8, "NA": 5}.get(s.country or "", 4)
+    if not location.strip():
+        s.flags.append("UNKNOWN_LOCATION")  # a person decides; the area filter needs a place to judge
+    elif not in_area(location, s.country, remote):
+        s.rejected.append("OUTSIDE_SEARCH_AREA")
+    elif s.country is None and not remote:
+        s.flags.append("UNKNOWN_LOCATION")
+    if s.country != "TR":
+        s.flags.append("WORK_AUTHORIZATION_QUESTION")
+        if data("approved_answer_bank")["work_authorization_outside_turkiye"] is None:
+            s.flags.append("WORK_AUTHORIZATION_UNCLEAR")
+        # North American employers rarely sponsor: without a stated path a person decides before any CV is built.
+        if (
+            s.country == "NA"
+            and not _cfg("sponsorship").search(text)
+            and data("approved_answer_bank")["work_authorization_outside_turkiye"] is None
+        ):
+            s.flags.append("NO_SPONSORSHIP_STATED")
+    years = [int(y) for y in re.findall(r"\b(\d{1,2})\s?\+?\s?(?:-\s?\d{1,2}\s?)?years", text, re.I) if int(y) <= 30]
+    need = max(years, default=5)
+    senior = 10 if need <= 8 else 7 if need <= 10 else 3 if need < 15 else 1
+    if re.search(r"\b(director|vp|vice president|head of|principal)\b", title, re.I):
+        senior = min(senior, 4)
+    if need >= 10 or senior <= 4:
+        s.flags.append("SENIORITY_UNCLEAR")
+    if re.search(r"\b(junior|graduate|trainee|apprentice|entry)\b", title, re.I):
+        senior = min(senior, 3)
+    company = min(7, domain) + (3 if _cfg("preferred_sectors").search(f"{title}\n{text}") else 0)
+    s.dims = {"role": role, "office": office, "location": place, "seniority": senior, "company": company}
+    s.total = sum(s.dims.values())
+    return s
+
+
+def run(conn: Conn) -> dict[str, int]:
+    counts = {"SHORTLISTED": 0, "REVIEW_REQUIRED": 0, "FILTERED_OUT": 0}
+    # New rules re-score what older rules judged. A person's own decision stays.
+    conn.execute(
+        """update job_postings j set status = 'NORMALIZED' where status in ('SHORTLISTED','REVIEW_REQUIRED','FILTERED_OUT')
+           and not exists (select 1 from job_scores s where s.job_id = j.id and s.model_version = %s and s.description_hash = j.description_hash)
+           and not exists (select 1 from audit_log a where a.entity_type = 'job_postings' and a.entity_id = j.id::text and a.event_code = 'MANUAL_OVERRIDE')""",
+        (version(),),
+    )
+    rows: list[dict[str, Any]] = conn.execute(
+        "select * from job_postings where status = 'NORMALIZED' order by id for update skip locked"
+    ).fetchall()
+    scored, states, trail = [], [], []
+    now = version()
+    for j in rows:
+        s = score(j["title"], j["description"] or "", j["location"], j["workplace_type"])
+        if j["possible_duplicate_of"]:
+            s.flags.append("POSSIBLE_DUPLICATE")
+        reasons = s.rejected or (["LOW_SCORE"] if s.status == "FILTERED_OUT" else [])
+        dims = json.dumps(s.dims | {"country": s.country})
+        scored.append((j["id"], now, j["description_hash"], s.total, dims, s.family, reasons, s.flags))
+        states.append((s.status, j["id"]))
+        meta = json.dumps({"status": s.status, "score": s.total, "reasons": reasons})
+        trail.append(("job_postings", str(j["id"]), "SCORED", meta, "engine"))
+        counts[s.status] += 1
+    # Sent in batches: one round trip per row is slow against a database on another continent.
+    with conn.cursor() as cur:
+        cur.executemany(
+            """insert into job_scores (job_id, model_version, description_hash, total_score, dimensions, role_family, rejection_reasons, flags)
+               values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict (job_id, model_version, description_hash) do update set
+               total_score = excluded.total_score, dimensions = excluded.dimensions, role_family = excluded.role_family,
+               rejection_reasons = excluded.rejection_reasons, flags = excluded.flags, evaluated_at = now()""",
+            scored,
+        )
+        cur.executemany("update job_postings set status = %s where id = %s", states)
+        cur.executemany(
+            "insert into audit_log (entity_type, entity_id, event_code, safe_metadata, actor) values (%s,%s,%s,%s,%s)",
+            trail,
+        )
+    conn.commit()
+    return counts
+
+
+def override(conn: Conn, job_id: int, status: str, actor: str, reason: str) -> None:
+    """Manual decision on a borderline job. Always audited."""
+    if status not in ("SHORTLISTED", "FILTERED_OUT") or not reason.strip():
+        raise ValueError("OVERRIDE_NEEDS_STATUS_AND_REASON")
+    if status == "SHORTLISTED" and not scalar(
+        conn, "select length(coalesce(description, '')) >= %s from job_postings where id = %s", (FULL_TEXT, job_id)
+    ):
+        raise ValueError("FULL_TEXT_NEEDED")
+    n = conn.execute(
+        "update job_postings set status = %s where id = %s and status in ('REVIEW_REQUIRED','SHORTLISTED','FILTERED_OUT')",
+        (status, job_id),
+    ).rowcount
+    if n != 1:
+        raise LookupError("JOB_NOT_OVERRIDABLE")
+    audit(conn, "job_postings", job_id, "MANUAL_OVERRIDE", {"status": status}, actor)
+    if status == "SHORTLISTED":
+        enqueue(conn, "tailor", job_id)
+    conn.commit()

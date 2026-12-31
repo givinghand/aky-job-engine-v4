@@ -1,0 +1,182 @@
+[
+ {
+  "fact_id": "base-experience",
+  "type": "base",
+  "employer": null,
+  "text": "Civil Engineer with 7 years on commercial building and transport projects",
+  "tags": [],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "imp-payment",
+  "type": "impact",
+  "employer": "Northwind Contracting",
+  "heading": "Payment Checks (40 Subcontractors)",
+  "text": "Compared subcontractor invoices at Northwind Contracting with the work done on site and with SAP ERP before they were paid.",
+  "tags": [
+   "cost",
+   "sap",
+   "cashflow",
+   "budget",
+   "subcontract",
+   "payment"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "imp-tender",
+  "type": "impact",
+  "employer": "Contoso Projects",
+  "heading": "Tender Evaluation",
+  "text": "Compared 12 bids at Contoso Projects on one commercial basis, covering scope gaps, payment terms and delivery risk.",
+  "tags": [
+   "tender",
+   "commercial",
+   "risk",
+   "procurement"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "imp-delivery",
+  "type": "impact",
+  "employer": "Fabrikam Construction",
+  "heading": "Schedule Control",
+  "text": "Kept a 900-activity Primavera P6 programme current at Fabrikam Construction and reported the critical path every week.",
+  "tags": [
+   "schedule",
+   "p6",
+   "controls",
+   "reporting"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "north-claims",
+  "type": "bullet",
+  "role": "north",
+  "employer": "Northwind Contracting",
+  "heading": "Claims & Change",
+  "text": "Recorded 35 variations with notices, cost effect and evidence, so that every claim was settled inside the contract period.",
+  "letter": "At Northwind Contracting I recorded 35 variations with notices, cost effect and evidence, so that every claim was settled inside the contract period.",
+  "tags": [
+   "claims",
+   "change",
+   "contract",
+   "commercial"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "north-controls",
+  "type": "bullet",
+  "role": "north",
+  "employer": "Northwind Contracting",
+  "heading": "Project Controls",
+  "text": "Runs weekly KPIs, look-ahead programmes and automation package interfaces with the client team.",
+  "letter": "At Northwind Contracting I run weekly KPIs and look-ahead programmes with the client team.",
+  "tags": [
+   "controls",
+   "kpi",
+   "schedule",
+   "stakeholder",
+   "automation"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "contoso-risk",
+  "type": "bullet",
+  "role": "contoso",
+  "employer": "Contoso Projects",
+  "heading": "Commercial Risk Review",
+  "text": "Reviewed contract terms, bonds and payment conditions in 9 tenders and listed the open risks for the board.",
+  "letter": "At Contoso Projects I reviewed contract terms and payment conditions in 9 tenders and listed the open risks for the board.",
+  "tags": [
+   "risk",
+   "contract",
+   "commercial",
+   "tender"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "contoso-level",
+  "type": "bullet",
+  "role": "contoso",
+  "employer": "Contoso Projects",
+  "heading": "Bid Levelling",
+  "text": "Built one comparison sheet for vendor proposals, with exclusions and delivery terms priced.",
+  "letter": "At Contoso Projects I built one comparison sheet for vendor proposals, with exclusions and delivery terms priced.",
+  "tags": [
+   "tender",
+   "procurement",
+   "cost"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "fabrikam-p6",
+  "type": "bullet",
+  "role": "fabrikam",
+  "employer": "Fabrikam Construction",
+  "heading": "Primavera P6 Planning",
+  "text": "Built the baseline and monthly updates of a 900-activity schedule and explained every slip in one page.",
+  "letter": "At Fabrikam Construction I built the baseline and monthly updates of a 900-activity schedule and explained every slip in one page.",
+  "tags": [
+   "p6",
+   "schedule",
+   "controls",
+   "reporting"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "fabrikam-bim",
+  "type": "bullet",
+  "role": "fabrikam",
+  "employer": "Fabrikam Construction",
+  "heading": "Model Checks",
+  "text": "Compared Navisworks quantities with the budget lines and reported differences before ordering.",
+  "tags": [
+   "bim",
+   "cost",
+   "value",
+   "quality",
+   "design"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "adventure-evm",
+  "type": "bullet",
+  "role": "adventure",
+  "employer": "Adventure Works Civil",
+  "heading": "Budget & Earned Value",
+  "text": "Issued 20 monthly budget-vs.-actual reports with earned value figures and a cash-flow forecast.",
+  "letter": "At Adventure Works Civil I issued 20 monthly budget-vs.-actual reports with earned value figures and a cash-flow forecast.",
+  "tags": [
+   "evm",
+   "budget",
+   "reporting",
+   "cashflow",
+   "controls",
+   "forecast"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ },
+ {
+  "fact_id": "adventure-value",
+  "type": "bullet",
+  "role": "adventure",
+  "employer": "Adventure Works Civil",
+  "heading": "Value Engineering",
+  "text": "Prepared unit-rate comparisons for alternative drainage details and documented the chosen one.",
+  "tags": [
+   "value",
+   "cost",
+   "change"
+  ],
+  "source_ref": "EXAMPLE_CV"
+ }
+]

@@ -1,0 +1,136 @@
+"""The Edge Function itself, run by Deno against the test database and a stand-in for the file service."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import demo
+import pytest
+import yaml
+
+from aky_job_engine import database as db
+from aky_job_engine.pipelines import classify, submit, tailor
+from aky_job_engine.settings import ROOT
+
+DENO = shutil.which("deno")
+SPEC = yaml.safe_load((ROOT / "docs/bridge.openapi.yaml").read_text(encoding="utf-8"))
+
+
+class Files(BaseHTTPRequestHandler):
+    seen: list = []
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        Files.seen.append((self.path, body, self.headers.get("apikey")))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({"signedURL": self.path.removeprefix("/storage/v1") + "?token=t"}).encode())
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def server(conn, settings, tmp_path):
+    if not DENO:
+        if os.environ.get("CI"):
+            pytest.fail("deno is required in CI")
+        pytest.skip("deno not installed")
+    demo.collect(conn)
+    classify.run(conn)
+    tailor.run(conn, settings)
+    submit.run(conn, settings)
+    token = db.scalar(conn, "select issue_token('pc', '{read,intake,claim,write_jd,pack,result}', 1)")
+    conn.commit()
+    files = HTTPServer(("127.0.0.1", 0), Files)
+    threading.Thread(target=files.serve_forever, daemon=True).start()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {**os.environ, "PORT": str(port), "SUPABASE_DB_URL": settings.database_url, "SUPABASE_SECRET_KEYS": '{"default": "sb_secret_x"}',
+           "SUPABASE_URL": f"http://127.0.0.1:{files.server_port}"}  # fmt: skip
+    log = open(tmp_path / "log", "w+")  # noqa: SIM115
+    p = subprocess.Popen([DENO, "run", "--quiet", "--no-lock", "--allow-net", "--allow-env", str(ROOT / "supabase/functions/bridge/index.ts")],
+                         env=env, stdout=log, stderr=log)  # fmt: skip
+
+    def call(method, path, body=None, key=None, auth=token):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/bridge{path}", method=method,
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={"Authorization": f"Bearer {auth}"} | ({"Idempotency-Key": key} if key else {}))  # fmt: skip
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    for _ in range(150):
+        try:
+            call("GET", "/v3/doctor")
+            break
+        except urllib.error.URLError:
+            assert p.poll() is None, (tmp_path / "log").read_text()
+            time.sleep(0.2)
+    yield call, tmp_path / "log", token
+    p.terminate()
+    p.wait(10)
+    files.shutdown()
+
+
+def fits(name, body):
+    """Every field the contract promises is there, and nothing it does not name."""
+    schema = SPEC["components"]["schemas"][name]
+    assert set(schema["required"]) <= set(body) <= set(schema["properties"]), (name, sorted(body))
+
+
+def test_the_contract_over_http(server, conn):
+    call, log, token = server
+    status, doctor = call("GET", "/v3/doctor")
+    assert (status, doctor["schema_version"], doctor["mode"]) == (200, "3.0", "DRY_RUN")
+    fits("Doctor", doctor)
+    status, page = call("GET", "/v3/queue?mode=DRY_RUN&limit=2")
+    assert status == 200 and len(page["items"]) == 2
+    fits("Queue", page)
+    fits("QueueItem", page["items"][0])
+    fits("Status", call("GET", "/v3/status?mode=DRY_RUN")[1])
+    item = page["items"][0]
+    base = {"mode": "DRY_RUN", "schema_version": "3.0"}
+    body = base | {"expected_revision": item["revision"], "operator_id": "pc"}
+    path = f"/v3/jobs/{item['job_id']}"
+    status, lease = call("POST", f"{path}/claim", body, "key-claim-1")
+    assert status == 200
+    fits("Lease", lease)
+    q = f"mode=DRY_RUN&lease_id={lease['lease_id']}&fencing_token={lease['fencing_token']}&expected_revision={item['revision']}"
+    status, pack = call("GET", f"{path}/pack?{q}")
+    assert status == 200
+    fits("Pack", pack)
+    assert all("/storage/v1/object/sign/aky-private/jobs/" in f["url"] and "path" not in f for f in pack["files"])
+    assert Files.seen[-1][1] == {"expiresIn": 300} and Files.seen[-1][2] == "sb_secret_x"
+    done = base | {"lease_id": lease["lease_id"], "fencing_token": lease["fencing_token"], "expected_revision": item["revision"],
+                   "outcome": "SUBMITTED_UNVERIFIED", "receipt": None, "observed_at": "2026-12-31T07:00:00Z"}  # fmt: skip
+    assert call("POST", f"{path}/result", done)[1]["error"] == "IDEMPOTENCY_KEY_MISSING"
+    assert call("POST", f"{path}/result", done, "key-result-1")[0] == 200
+    assert call("POST", f"{path}/result", done, "key-result-1")[0] == 200  # a retry after a lost answer
+    assert db.scalar(conn, "select count(*) from applications where state = 'SUBMITTED_UNVERIFIED'") == 1
+    assert call("GET", "/v3/doctor", auth="aky_" + "0" * 64)[0] == 401
+    assert call("GET", "/v3/doctor", auth="x")[0] == 401
+    assert call("GET", "/v3/jobs/1/../../secret")[0] == 404
+    text = log.read_text()
+    assert '"status":200' in text
+    for secret in (token, "sb_secret", item["title"], item["company"], "Alex_Example", "http"):
+        assert secret not in text
+
+
+def test_every_path_of_the_contract_exists():
+    want = {"/v3/doctor", "/v3/queue", "/v3/intake", "/v3/status"} | {
+        f"/v3/jobs/{{id}}/{x}" for x in ("claim", "heartbeat", "jd", "pack", "result", "release")
+    }
+    assert set(SPEC["paths"]) == want and SPEC["info"]["version"] == "3.0"

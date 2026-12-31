@@ -1,0 +1,46 @@
+# Example. A real profile keeps its own copy of this file in private storage.
+# Title patterns are regular expressions, matched case-insensitively.
+queries: ["project controls", "cost engineer", "commercial manager construction", "contracts manager construction", "bid manager", "planning engineer"]
+families:
+  PROJECT_CONTROLS_PMO:
+    core: ['project[s]? controls?', '\bpmo\b', '\bpcs\b manager', 'proje kontrol']
+  COST_VALUE_ENGINEERING:
+    core: ['cost (control|engineer|manag|optimi[sz]|analyst|lead)', 'value engineer', 'maliyet (kontrol|m[üu]hendis|y[öo]net)']
+  CONTRACTS_COMMERCIAL:
+    core: ['commercial (manager|lead|director|specialist|engineer)', 'contracts? (manager|engineer|administrat|specialist|lead)', 'subcontract', 'claims? (manager|consultant|specialist|engineer)', 'ticari y[öo]net', 's[öo]zle[şs]me']
+  TENDER_BID_MANAGEMENT:
+    core: ['\bbid\b', '\btender', 'proposal (manager|engineer|lead|specialist)', 'pre-?construction', 'ihale', 'teklif']
+  TECHNICAL_ADVISORY_EPCM:
+    core: ['planning (engineer|manager|lead)', '\b(project|construction|pmo|epcm?) planner', '\bplanner', '\bscheduler', 'technical advis', "owner'?s engineer", 'epcm', 'technical office', 'teknik ofis', 'planlama', 'risk manager']
+adjacent: ['project (manager|coordinator|engineer|management)', 'program(me)? (manager|director)', 'procurement', 'proje (y[öo]netici|m[üu]d[üu]r|koordinat)']
+excluded_titles:
+  SITE_ROLE: ['\bsite\b.{0,25}(manager|engineer|supervisor|superintendent|lead|inspector)', 'superintendent', 'field (engineer|manager|supervisor|coordinator|technician)', 'foreman', 'installation (manager|supervisor|engineer)', 'shift (manager|supervisor|lead)', 'construction (manager|supervisor|inspector)', 'resident engineer', '[şs]antiye', 'saha (m[üu]hendis|[şs]ef|y[öo]netici|sorumlu)', 'montaj']
+  QS_ROLE: ['quantity survey', '\bqs\b', 'take-?off', 'metraj']
+  UNRELATED_FUNCTION: ['demand planner', 'production planner', 'financial planner', 'media planner', 'event planner', 'supply planner', 'merchandise planner', '[üu]retim planlama', 'malzeme planlama', 'sat[ıi][şs]', 'talep planlama', 'yaz[ıi]l[ıi]m', 'software', 'developer', 'data scientist', 'account executive', 'sales (rep|manager|director|engineer)', 'recruit', 'marketing', 'nurse', 'clinical', '\bintern(ship)?\b', 'legal counsel']
+domain_terms: ['construction', 'infrastructure', '\bepcm?\b', 'capital (project|program)', 'data cent(re|er)', 'civil engineer', 'contractor', 'commissioning', 'buildings?\b', 'substation', 'energy', 'industrial', 'built environment', 'in[şs]aat', 'primavera', '\bp6\b', 'warehouse']
+preferred_sectors: ['data cent(re|er)', 'industrial', 'automated (warehouse|storage)', 'as/rs', 'intralogistic', 'high-?tech', 'manufacturing']
+# A licence that the posting makes a condition: a person decides.
+mandatory_licence: ['(must (have|hold|be)|required|mandatory|essential|zorunlu|[şs]art)[^.\n]{0,60}\b(chartered|professional engineer|p\.?eng|p\.?e\.? licen[cs]e|mrics|pmp|aace)\b', '\b(chartered|professional engineer|p\.?eng|p\.?e\.? licen[cs]e|mrics|pmp|aace)\b[^.\n]{0,40}(is |are )?(required|mandatory|essential|zorunlu|[şs]art)']
+own_degree: ['\bcivil\b', 'construction', 'quantity survey', 'architect', 'built environment', 'in[şs]aat', 'mimar']
+other_degree: ['(degree|diploma|graduate|graduated)[^.\n]{0,60}\b(mechanical|electrical|electronics?|mechatronics?|chemical|software|computer|automotive|industrial)\b', '\b(mechanical|electrical|electronics?|mechatronics?|chemical|software|computer|automotive|industrial) engineering[^.\n]{0,40}(degree|graduate)', '(makine|elektrik|elektronik|mekatronik|kimya|yaz[ıi]l[ıi]m|bilgisayar|end[üu]stri)[^.\n]{0,40}m[üu]hendisli[ğg]i']
+site_signals: ['daily (site|field) (supervision|walks?|activities)', 'supervis\w+ (of )?(site|field|installation|craft|crews?|labou?r)', '100% (on-?site|field)', '(resident|based) (on|at) (the )?(job ?site|construction site|project site)', 'site-based (role|position)', 'installation supervision', 'travel (up to )?(75|80|90|100)\s?%', 'full-?time (on-?site|presence) at (the )?(job|project|construction)']
+office_signals: ['hybrid', 'remote', 'office', 'dashboard', 'report(s|ing)', 'forecast', 'analysis', 'stakeholder']
+quantity_signals: ['quantity take-?offs?', '\btake-?offs?\b', 'quantity survey', 'measure quantities', 'bills? of quantities']
+no_sponsorship: ['without (the need for |requiring )?(visa |employer |employment )?sponsorship', '(not|unable to|cannot|do not|does not|won.t) (be able to )?(offer|provide|sponsor)\w* ?(visa|work|employment|sponsorship)?', 'u\.?s\.? citizen', 'must (already )?(have|hold|possess) (the )?(right|authori[sz]ation) to work', 'must be (legally )?authori[sz]ed to work', 'security clearance']
+sponsorship: ['visa sponsorship (is )?(available|provided|offered)', 'relocation (package|support|assistance|path)', 'we (can|will|do) sponsor']
+language_requirement: ['(fluent|native|proficien\w+|business)[ -]+(in )?(level )?(german|french|dutch|spanish|italian|portuguese|polish|swedish|danish|norwegian|arabic|japanese)', '(german|french|dutch|spanish|italian|portuguese|polish|swedish|danish|norwegian|arabic|japanese)[ -](speak|native|fluen)']
+# Where to look. Change it here, or without touching code through the GitHub variable SEARCH_AREAS (for example ISTANBUL,TR or ALL).
+# Allowed: ISTANBUL, REMOTE, ALL and every region name below. Postings elsewhere are stored but filtered out;
+# after a change the next run scores every open posting again. A posting added by hand is never filtered.
+search_areas: [ALL]
+# A Türkiye posting that names one of these and not Istanbul is outside ISTANBUL. "Türkiye" alone counts as Istanbul.
+other_turkish_cities: ['ankara', '[i̇ıi]zmir', 'bursa', 'antalya', 'adana', 'mersin', 'kocaeli', 'gebze', '[i̇ıi]zmit', 'manisa', 'eski[şs]ehir', 'sakarya', 'tekirda[ğg]', '[çc]orlu', 'gaziantep', 'konya', 'kayseri', 'samsun', 'trabzon', 'hatay', '[i̇ıi]skenderun', '[çc]anakkale', 'bal[ıi]kesir', 'denizli', 'mu[ğg]la', 'bodrum', 'ayd[ıi]n', 'malatya', 'diyarbak[ıi]r', '[şs]anl[ıi]urfa', 'erzurum', 'zonguldak', 'yalova', 'd[üu]zce', 'k[ıi]r[ıi]kkale', 'osmaniye', 'akkuyu']
+regions:
+  TR: ['istanbul', 'i̇stanbul', 'türkiye', 'turkiye', 'turkey', 'ankara', 'izmir', 'kocaeli', 'gebze']
+  UK: ['united kingdom', '\buk\b', 'england', 'london', 'scotland', 'manchester', 'ireland', 'dublin']
+  EU: ['germany', 'frankfurt', 'berlin', 'munich', 'netherlands', 'amsterdam', 'spain', 'madrid', 'barcelona', 'portugal', 'lisbon', 'italy', 'milan', 'france', 'paris', 'belgium', 'sweden', 'norway', 'denmark', 'finland', 'poland', 'austria', 'switzerland', 'greece', 'romania', 'europe', '\bemea\b', '\beu\b']
+  ME: ['dubai', '\buae\b', 'emirates', 'qatar', 'doha', 'saudi', 'riyadh', 'egypt', 'cairo', 'bahrain', 'kuwait', 'oman', 'middle east']
+  ANZ: ['australia', 'sydney', 'melbourne', 'brisbane', 'new zealand', 'auckland']
+  NA: ['united states', '\busa?\b', 'canada', 'toronto', 'north america', ',\s?(al|ak|az|ar|ca|co|ct|dc|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy)\b', 'new york', 'san francisco', 'texas', 'chicago', 'denver', 'houston', 'los angeles', 'seattle', 'california', 'virginia', 'ohio']
+istanbul_asia: ['kad[ıi]k[öo]y', 'ata[şs]ehir', '[üu]mraniye', 'maltepe', 'kartal', 'pendik', 'tuzla', 'beykoz', '[üu]sk[üu]dar', 'sancaktepe', '[çc]ekmek[öo]y', 'anadolu yakas', 'asian side']
+istanbul_europe: ['levent', 'avc[ıi]lar', 'esenyurt', 'ka[ğg][ıi]thane', 'zeytinburnu', 'fatih', 'bah[çc]elievler', 'g[üu]ne[şs]li', 'silivri', 'arnavutk[öo]y', 'ey[üu]p', 'k[üu][çc][üu]k[çc]ekmece', 'b[üu]y[üu]k[çc]ekmece', 'esenler', 'g[üu]ng[öo]ren', 'bayrampa[şs]a', 'maslak', '[şs]i[şs]li', 'sar[ıi]yer', 'be[şs]ikta[şs]', 'ba[ğg]c[ıi]lar', 'ba[şs]ak[şs]ehir', 'bak[ıi]rk[öo]y', 'beylikd[üu]z[üu]', 'avrupa yakas', 'european side']

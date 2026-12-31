@@ -1,0 +1,50 @@
+name: Score, tailor, submit
+on:
+  schedule:
+    - cron: '23 4,9,14,19 * * *' # UTC; Istanbul is UTC+3 all year
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: Set by the scheduler. Leave empty.
+        type: string
+        default: ''
+      dry_run:
+        description: Force simulation. Unticking it does not enable live sending by itself.
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: aky-state
+  cancel-in-progress: false
+jobs:
+  process:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      AKY_SLOT: ${{ inputs.slot }}
+      TZ: Europe/Istanbul
+      SEARCH_AREAS: ${{ vars.SEARCH_AREAS || '' }}
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
+      CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
+      CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'true' }}
+      TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      APPLICATION_SUBMISSION_ENABLED: ${{ vars.APPLICATION_SUBMISSION_ENABLED || 'false' }}
+      AUTO_APPROVED_SCOPE: ${{ vars.AUTO_APPROVED_SCOPE || 'false' }}
+      SEND_KILL_SWITCH: ${{ vars.SEND_KILL_SWITCH || 'false' }}
+      MAX_APPLICATIONS_PER_DAY: ${{ vars.MAX_APPLICATIONS_PER_DAY || '3' }}
+      TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
+      TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup-engine
+        with: {database-url: "${{ secrets.DATABASE_URL }}"}
+      - name: Score, build documents, route applications
+        run: python -m aky_job_engine.cli process --limit 15
+      - if: always() && env.DATABASE_URL != ''
+        uses: ./.github/actions/save-state

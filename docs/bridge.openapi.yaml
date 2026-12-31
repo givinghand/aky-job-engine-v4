@@ -1,0 +1,1021 @@
+openapi: 3.0.3
+info:
+  title: AKY shared bridge
+  version: '3.0'
+  description: 'Contract between the cloud engine and a local agent. Rules: docs/BRIDGE.md. Every write needs its own Idempotency-Key; the same key with another payload gives 409. Only 429 and 503 may be
+    retried, with growing waits. An application is never submitted twice because of a missing answer.'
+servers:
+- url: https://{project}.supabase.co/functions/v1/bridge
+  variables:
+    project:
+      default: project-ref
+security:
+- token: []
+paths:
+  /v3/doctor:
+    get:
+      summary: Mode, version, stop flag, time
+      x-scope: read
+      parameters: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  /v3/queue:
+    get:
+      summary: Jobs with work for the agent, best score first
+      x-scope: read
+      parameters:
+      - name: mode
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 10
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - NEEDS_JD
+          - READY_TO_APPLY
+          - WAITING_USER
+          - SUBMITTED_UNVERIFIED
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Queue'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  /v3/status:
+    get:
+      summary: Counts only
+      x-scope: read
+      parameters:
+      - name: mode
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  /v3/intake:
+    post:
+      summary: Hand in a posting; the next engine run scores and de-duplicates it
+      x-scope: intake
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '202':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntakeAccepted'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Intake'
+  /v3/jobs/{id}/claim:
+    post:
+      summary: Take a job for 15 minutes
+      x-scope: claim
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lease'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Claim'
+  /v3/jobs/{id}/heartbeat:
+    post:
+      summary: 15 more minutes, at most two hours in all
+      x-scope: claim
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeartbeatDone'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Heartbeat'
+  /v3/jobs/{id}/jd:
+    post:
+      summary: Full text; ends the lease and makes earlier documents stale
+      x-scope: write_jd
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JdDone'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Jd'
+  /v3/jobs/{id}/pack:
+    get:
+      summary: Links valid for five minutes
+      x-scope: pack
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: mode
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+      - name: lease_id
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: fencing_token
+        in: query
+        required: true
+        schema:
+          type: integer
+      - name: expected_revision
+        in: query
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pack'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  /v3/jobs/{id}/result:
+    post:
+      summary: What happened; ends the lease
+      x-scope: result
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultDone'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Result'
+  /v3/jobs/{id}/release:
+    post:
+      summary: Give the job back; UNCERTAIN goes to a person
+      x-scope: claim
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseDone'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Release'
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      description: aky_ and 64 hex digits, hours to 31 days
+  schemas:
+    Doctor:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - stopped
+      - server_time
+      - operator_id
+      - scopes
+      - token_expires_at
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+        schema_version:
+          type: string
+          enum:
+          - '3.0'
+        stopped:
+          type: boolean
+        server_time:
+          type: string
+          format: date-time
+        operator_id:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+            enum:
+            - read
+            - intake
+            - claim
+            - write_jd
+            - pack
+            - result
+        token_expires_at:
+          type: string
+          format: date-time
+    QueueItem:
+      type: object
+      additionalProperties: false
+      required:
+      - job_id
+      - title
+      - company
+      - url
+      - location
+      - status
+      - score
+      - revision
+      properties:
+        job_id:
+          type: integer
+        title:
+          type: string
+        company:
+          type: string
+        url:
+          type: string
+          format: uri
+        location:
+          type: string
+        status:
+          type: string
+          enum:
+          - NEEDS_JD
+          - READY_TO_APPLY
+          - WAITING_USER
+          - SUBMITTED_UNVERIFIED
+        score:
+          type: integer
+        revision:
+          type: integer
+    Queue:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/QueueItem'
+        next_cursor:
+          type: string
+          nullable: true
+    Status:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - jobs
+      - active_leases
+      - needs_reconciliation
+      - intake_waiting
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+        jobs:
+          type: object
+          description: Bridge status to count
+          additionalProperties:
+            type: integer
+        active_leases:
+          type: integer
+        needs_reconciliation:
+          type: integer
+        intake_waiting:
+          type: integer
+    Intake:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - source
+      - url
+      - title
+      - employer
+      - observed_at
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+        schema_version:
+          type: string
+          enum:
+          - '3.0'
+        source:
+          type: string
+          enum:
+          - linkedin
+          - kariyer.net
+          - company_site
+          - other
+        url:
+          type: string
+          format: uri
+        title:
+          type: string
+        employer:
+          type: string
+        location:
+          type: string
+        full_text:
+          type: string
+          maxLength: 60000
+          description: Text the user may use. Below 400 characters the job stays NEEDS_JD.
+        requisition_id:
+          type: string
+        observed_at:
+          type: string
+          format: date-time
+    IntakeAccepted:
+      type: object
+      additionalProperties: false
+      required:
+      - intake_id
+      - state
+      properties:
+        intake_id:
+          type: integer
+        state:
+          type: string
+          enum:
+          - ACCEPTED
+    Claim:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - expected_revision
+      - operator_id
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+        schema_version:
+          type: string
+          enum:
+          - '3.0'
+        expected_revision:
+          type: integer
+        operator_id:
+          type: string
+    Lease:
+      type: object
+      additionalProperties: false
+      required:
+      - job_id
+      - application_id
+      - lease_id
+      - expires_at
+      - fencing_token
+      - revision
+      - work
+      properties:
+        job_id:
+          type: integer
+        application_id:
+          type: integer
+          nullable: true
+        lease_id:
+          type: string
+          format: uuid
+        expires_at:
+          type: string
+          format: date-time
+        fencing_token:
+          type: integer
+        revision:
+          type: integer
+        work:
+          type: string
+          enum:
+          - NEEDS_JD
+          - READY_TO_APPLY
+          - WAITING_USER
+    Heartbeat:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - lease_id
+      - fencing_token
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+        schema_version:
+          type: string
+          enum:
+          - '3.0'
+        lease_id:
+          type: string
+          format: uuid
+        fencing_token:
+          type: integer
+    HeartbeatDone:
+      type: object
+      additionalProperties: false
+      required:
+      - lease_id
+      - expires_at
+      properties:
+        lease_id:
+          type: string
+          format: uuid
+        expires_at:
+          type: string
+          format: date-time
+    Jd:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - lease_id
+      - fencing_token
+      - expected_revision
+      - source_url
+      - observed_at
+      - full_text
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+        schema_version:
+          type: string
+          enum:
+          - '3.0'
+        lease_id:
+          type: string
+          format: uuid
+        fencing_token:
+          type: integer
+        expected_revision:
+          type: integer
+        source_url:
+          type: string
+          format: uri
+        observed_at:
+          type: string
+          format: date-time
+        full_text:
+          type: string
+          minLength: 400
+          maxLength: 60000
+    JdDone:
+      type: object
+      additionalProperties: false
+      required:
+      - job_id
+      - revision
+      - status
+      - lease
+      properties:
+        job_id:
+          type: integer
+        revision:
+          type: integer
+        status:
+          type: string
+          enum:
+          - DISCOVERED
+        lease:
+          type: string
+          enum:
+          - DONE
+    File:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - name
+      - sha256
+      - url
+      properties:
+        kind:
+          type: string
+          enum:
+          - cv_pdf
+          - cv_docx
+          - cover_letter_pdf
+          - cover_letter_docx
+        name:
+          type: string
+        sha256:
+          type: string
+        url:
+          type: string
+          format: uri
+    Pack:
+      type: object
+      additionalProperties: false
+      required:
+      - job_id
+      - application_id
+      - revision
+      - apply_url
+      - cv_version
+      - master
+      - content_hash
+      - files
+      - expires_at
+      properties:
+        job_id:
+          type: integer
+        application_id:
+          type: integer
+        revision:
+          type: integer
+        apply_url:
+          type: string
+          format: uri
+        cv_version:
+          type: integer
+        master:
+          type: string
+          enum:
+          - V18
+        content_hash:
+          type: string
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/File'
+        expires_at:
+          type: string
+          format: date-time
+    Receipt:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - kind
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+          - PORTAL_ID
+          - PORTAL_EMAIL
+          - USER_CONFIRMED
+          - SIMULATED
+          description: SIMULATED with an id starting SIM- is the only kind in DRY_RUN and is refused in LIVE.
+        user_confirmed:
+          type: boolean
+          description: Must be true for USER_CONFIRMED.
+    Result:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - lease_id
+      - fencing_token
+      - expected_revision
+      - outcome
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+        schema_version:
+          type: string
+          enum:
+          - '3.0'
+        lease_id:
+          type: string
+          format: uuid
+        fencing_token:
+          type: integer
+        expected_revision:
+          type: integer
+        outcome:
+          type: string
+          enum:
+          - SUBMITTED_UNVERIFIED
+          - APPLIED_CONFIRMED
+          - WAITING_USER
+          - CLOSED
+        receipt:
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Receipt'
+        source:
+          type: string
+        observed_at:
+          type: string
+          format: date-time
+        job_id:
+          type: integer
+        application_id:
+          type: integer
+    ResultDone:
+      type: object
+      additionalProperties: false
+      required:
+      - job_id
+      - application_id
+      - status
+      properties:
+        job_id:
+          type: integer
+        application_id:
+          type: integer
+        status:
+          type: string
+    Release:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - lease_id
+      - fencing_token
+      - reason
+      properties:
+        mode:
+          type: string
+          enum:
+          - DRY_RUN
+          - LIVE
+        schema_version:
+          type: string
+          enum:
+          - '3.0'
+        lease_id:
+          type: string
+          format: uuid
+        fencing_token:
+          type: integer
+        reason:
+          type: string
+          enum:
+          - NOT_STARTED
+          - STOPPED_BEFORE_SUBMIT
+          - UNCERTAIN
+    ReleaseDone:
+      type: object
+      additionalProperties: false
+      required:
+      - job_id
+      - state
+      properties:
+        job_id:
+          type: integer
+        state:
+          type: string
+          enum:
+          - RELEASED
+          - RECONCILIATION
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - error
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        retry_after:
+          type: integer
+  responses:
+    E401:
+      description: Token unknown, expired or revoked
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E403:
+      description: SCOPE_MISSING, MODE_MISMATCH, OPERATOR_MISMATCH, STOPPED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E404:
+      description: Unknown path or job
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E409:
+      description: LEASE_LOST, LEASE_HELD, REVISION_CHANGED, PACK_STALE, NEEDS_RECONCILIATION, IDEMPOTENCY_KEY_REUSED and similar
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E422:
+      description: Invalid data
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E429:
+      description: More than 60 calls a minute
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E503:
+      description: Degraded; safe to retry with the same Idempotency-Key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

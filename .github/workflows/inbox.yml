@@ -1,0 +1,44 @@
+name: Inbox
+on:
+  schedule:
+    - cron: '41 6,11,16 * * *' # UTC; Istanbul is UTC+3 all year
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: Set by the scheduler. Leave empty.
+        type: string
+        default: ''
+      dry_run:
+        description: Force simulation. Unticking it does not enable live sending by itself.
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: aky-state
+  cancel-in-progress: false
+jobs:
+  inbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      AKY_SLOT: ${{ inputs.slot }}
+      TZ: Europe/Istanbul
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
+      DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+      CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
+      TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup-engine
+        with: {database-url: "${{ secrets.DATABASE_URL }}"}
+      - name: Read replies, bounces and receipts
+        run: python -m aky_job_engine.cli inbox
+      - if: always() && env.DATABASE_URL != ''
+        uses: ./.github/actions/save-state

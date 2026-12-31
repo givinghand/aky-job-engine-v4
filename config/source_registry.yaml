@@ -1,0 +1,53 @@
+# permitted: public, documented, read-only posting endpoint. None of these is an application (submit) API.
+# canonical_domain is filled only when known; without it no contact lookup happens for that company.
+allowed_hosts:
+  - boards-api.greenhouse.io
+  - api.lever.co
+  - api.eu.lever.co
+  - api.ashbyhq.com
+  - api.adzuna.com
+  - jobicy.com
+  - api.smartrecruiters.com
+sources:
+  - {id: "lever:laminarprojects", type: lever, token: laminarprojects, company: "Laminar Projects", permitted: true, interval_minutes: 240}
+  - {id: "lever:wwprosolutions", type: lever, token: wwprosolutions, company: "World Wide Professional Solutions", permitted: true, interval_minutes: 720}
+  - {id: "ashby:Crusoe", type: ashby, token: Crusoe, company: "Crusoe", permitted: true, interval_minutes: 240}
+  - {id: "ashby:volta", type: ashby, token: volta, company: "Volta", permitted: true, interval_minutes: 720}
+  - {id: "greenhouse:yondrgroup", type: greenhouse, token: yondrgroup, company: "Yondr Group", permitted: true, interval_minutes: 240}
+  - {id: "greenhouse:nlighten", type: greenhouse, token: nlighten, company: "nLighten", permitted: true, interval_minutes: 240}
+  - {id: "greenhouse:nscaleoperationsukltd", type: greenhouse, token: nscaleoperationsukltd, company: "Nscale", permitted: true, interval_minutes: 240}
+  - {id: "greenhouse:decimainternational", type: greenhouse, token: decimainternational, company: "Decima International", permitted: true, interval_minutes: 240}
+  - {id: "greenhouse:fleet", type: greenhouse, token: fleet, company: "Fleet Data Centers", permitted: true, interval_minutes: 240}
+  - {id: "greenhouse:lusternational", type: greenhouse, token: lusternational, company: "LUSTER National", permitted: true, interval_minutes: 720}
+  - {id: "jobicy:remote", type: jobicy, token: "remote", company: "", permitted: true, interval_minutes: 720}
+  # SmartRecruiters boards, asked for Türkiye postings only. When SEARCH_AREAS grows, drop or change `country`.
+  - {id: "smartrecruiters:TurnerTownsend", type: smartrecruiters, token: TurnerTownsend, company: "Turner & Townsend", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:AECOM2", type: smartrecruiters, token: AECOM2, company: "AECOM", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:EgisGroup", type: smartrecruiters, token: EgisGroup, company: "Egis", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:Ramboll3", type: smartrecruiters, token: Ramboll3, company: "Ramboll", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:Artelia", type: smartrecruiters, token: Artelia, company: "Artelia", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:Assystem", type: smartrecruiters, token: Assystem, company: "Assystem", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:Colliers", type: smartrecruiters, token: Colliers, company: "Colliers", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:Veolia", type: smartrecruiters, token: Veolia, company: "Veolia", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:SGS", type: smartrecruiters, token: SGS, company: "SGS", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:BoschGroup", type: smartrecruiters, token: BoschGroup, company: "Bosch Group", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "smartrecruiters:Cimcorp", type: smartrecruiters, token: Cimcorp, company: "Cimcorp", country: tr, permitted: true, interval_minutes: 720}
+  - {id: "greenhouse:ocadogroup", type: greenhouse, token: ocadogroup, company: "Ocado Group", permitted: true, interval_minutes: 720}
+  # Filled by job-alert e-mails and by hand. The engine never opens kariyer.net or LinkedIn itself.
+  - {id: "alert:kariyer.net", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
+  - {id: "alert:linkedin", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
+  - {id: "manual:owner", type: manual, token: "added by the owner", company: "", permitted: true, passive: true, interval_minutes: 1440}
+  # One Adzuna source per country. Runs only when ADZUNA_APP_ID and ADZUNA_APP_KEY exist.
+  - {id: "adzuna:gb", type: adzuna, token: gb, company: "", permitted: true, requires_key: true, interval_minutes: 720}
+  - {id: "adzuna:de", type: adzuna, token: de, company: "", permitted: true, requires_key: true, interval_minutes: 720}
+  - {id: "adzuna:nl", type: adzuna, token: nl, company: "", permitted: true, requires_key: true, interval_minutes: 720}
+terms:
+  greenhouse: https://developers.greenhouse.io/job-board.html
+  lever: https://github.com/lever/postings-api
+  ashby: https://developers.ashbyhq.com/
+  adzuna: https://developer.adzuna.com/
+  jobicy: https://jobicy.com/jobs-rss-feed
+  smartrecruiters: https://developers.smartrecruiters.com/docs/posting-api
+  inbox: ""
+  manual: ""
+  rss: ""

@@ -1,0 +1,11 @@
+{
+ "_rule": "Only answers the candidate gave. null means unknown: the engine asks and never guesses.",
+ "current_location": "Istanbul, Türkiye",
+ "work_mode_preference": "Office or hybrid",
+ "languages": "English (Fluent), Turkish (Intermediate)",
+ "work_authorization_outside_turkiye": null,
+ "visa_sponsorship_needed": null,
+ "salary_expectation": null,
+ "relocation": null,
+ "notice_period": null
+}

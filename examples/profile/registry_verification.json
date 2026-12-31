@@ -1,0 +1,50 @@
+[
+ {
+  "catalog_id": "EX-001",
+  "name": "Woodgrove Engineering",
+  "page_status": "OK",
+  "reason": "",
+  "jobs_url": "https://careers.ex-001.example/",
+  "careers_url": "",
+  "systems": {},
+  "checked_at": "2026-12-31T09:00Z",
+  "source_status": "OK",
+  "listed": null
+ },
+ {
+  "catalog_id": "EX-002",
+  "name": "Litware Construction",
+  "page_status": "OK",
+  "reason": "",
+  "jobs_url": "https://careers.ex-002.example/",
+  "careers_url": "",
+  "systems": {},
+  "checked_at": "2026-12-31T09:00Z",
+  "source_status": "UNVERIFIED",
+  "listed": null
+ },
+ {
+  "catalog_id": "EX-003",
+  "name": "Adatum Consulting Engineers",
+  "page_status": "POLICY_BLOCKED",
+  "reason": "ROBOTS_TXT",
+  "jobs_url": "",
+  "careers_url": "",
+  "systems": {},
+  "checked_at": "2026-12-31T09:00Z",
+  "source_status": "POLICY_BLOCKED",
+  "listed": null
+ },
+ {
+  "catalog_id": "EX-004",
+  "name": "Proseware Infrastructure",
+  "page_status": "OK",
+  "reason": "",
+  "jobs_url": "https://careers.ex-004.example/",
+  "careers_url": "",
+  "systems": {},
+  "checked_at": "2026-12-31T09:00Z",
+  "source_status": "NO_JOBS",
+  "listed": null
+ }
+]

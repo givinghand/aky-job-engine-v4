@@ -1,0 +1,7 @@
+applications_per_day: 3
+applications_per_company_per_30_days: 3   # the best three postings of one company; `shortlist` by hand goes past this
+outreach_per_day: 1
+outreach_per_company_per_30_days: 1       # one person per company
+followups_per_thread: 1
+followup_wait_business_days: 5
+min_contact_confidence: 0.90

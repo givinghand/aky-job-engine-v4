@@ -1,0 +1,56 @@
+name: Backup
+on:
+  schedule:
+    - cron: '31 0 * * 0' # UTC; Istanbul is UTC+3 all year
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: Set by the scheduler. Leave empty.
+        type: string
+        default: ''
+      dry_run:
+        description: Force simulation. Unticking it does not enable live sending by itself.
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: aky-state
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      AKY_SLOT: ${{ inputs.slot }}
+      TZ: Europe/Istanbul
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup-engine
+        with: {database-url: "${{ secrets.DATABASE_URL }}"}
+      - name: Encrypt a backup and restore it into an empty database
+        run: |
+          if [ -z "$BACKUP_ENCRYPTION_KEY" ]; then
+            echo "BACKUP_ENCRYPTION_KEY is not set: restore drill with a throwaway key, nothing is kept." >> "$GITHUB_STEP_SUMMARY"
+            BACKUP_ENCRYPTION_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+            echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
+            export BACKUP_ENCRYPTION_KEY
+          else
+            echo "KEEP_BACKUP=1" >> "$GITHUB_ENV"
+          fi
+          python -m aky_job_engine.cli backup var/backup/aky.enc
+          docker run -d --name drill-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17-alpine >/dev/null
+          for _ in $(seq 60); do docker exec drill-db pg_isready -q -h 127.0.0.1 -U postgres && break; sleep 1; done
+          export DATABASE_URL=postgresql://postgres@127.0.0.1:5433/postgres
+          python -m aky_job_engine.cli migrate
+          python -m aky_job_engine.cli restore var/backup/aky.enc
+          echo "Restore into an empty database verified by checksum." >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep it in the private bucket, never as a run artifact
+        if: env.KEEP_BACKUP == '1'
+        run: python -m aky_job_engine.cli store-backup var/backup/aky.enc
+      - if: always() && env.DATABASE_URL != ''
+        uses: ./.github/actions/save-state

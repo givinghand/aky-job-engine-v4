@@ -1,0 +1,76 @@
+"""Outbound HTTP for posting sources: HTTPS only, allow-listed hosts, no redirects off the list, bounded size."""
+
+from __future__ import annotations
+
+import html
+import re
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from .settings import config
+
+MAX_BYTES = 25_000_000
+
+
+class SourceError(RuntimeError):
+    pass
+
+
+def check_url(url: str) -> str:
+    parts = urlsplit(url)
+    if (
+        parts.scheme != "https"
+        or parts.hostname not in config("source_registry")["allowed_hosts"]
+        or parts.port
+        or parts.username
+    ):
+        raise SourceError("HOST_NOT_ALLOWED")
+    return url
+
+
+def fetch(url: str, params: dict[str, Any] | None = None, client: httpx.Client | None = None) -> httpx.Response:
+    check_url(url)
+    own = client or httpx.Client(timeout=30, follow_redirects=False, headers={"User-Agent": "job-engine/0.1"})
+    try:
+        for attempt in range(3):
+            try:
+                r = own.get(url, params=params)
+            except httpx.TransportError as exc:
+                if attempt == 2:
+                    raise SourceError("NETWORK_ERROR") from exc
+                continue
+            if r.status_code >= 500 and attempt < 2:
+                continue
+            break
+        if r.status_code != 200:
+            raise SourceError(f"HTTP_{r.status_code}")
+        if len(r.content) > MAX_BYTES:
+            raise SourceError("RESPONSE_TOO_LARGE")
+        return r
+    finally:
+        if client is None:
+            own.close()
+
+
+def safe_link(url: str | None) -> str:
+    """Posting links are shown to a person, so only plain https links survive."""
+    parts = urlsplit((url or "").strip())
+    if parts.scheme != "https" or not parts.hostname or parts.username:
+        raise SourceError("UNSAFE_POSTING_URL")
+    return parts.geturl()
+
+
+def to_text(raw: str | None) -> str:
+    """HTML to plain text. Scripts, styles, comments and invisible characters are dropped."""
+    text = raw or ""
+    if "&lt;" in text and "<" not in text:
+        text = html.unescape(text)
+    text = re.sub(r"(?is)<(script|style|template|noscript)\b.*?</\1\s*>", " ", text)
+    text = re.sub(r"(?s)<!--.*?-->", " ", text)
+    text = re.sub(r"(?i)<(br|/p|/li|/h\d|/div)\b[^>]*>", "\n", text)
+    text = html.unescape(re.sub(r"(?s)<[^>]*>", " ", text))
+    text = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\x00-\x08\x0b-\x1f]", "", text)
+    text = re.sub(r"[ \t\xa0]+", " ", text)
+    return re.sub(r"\s*\n\s*", "\n", text).strip()[:40_000]

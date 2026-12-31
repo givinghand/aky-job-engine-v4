@@ -1,0 +1,42 @@
+[
+ {
+  "catalog_id": "EX-001",
+  "name": "Woodgrove Engineering",
+  "group_key": "ex-001",
+  "priority": "P0",
+  "sector": "Example",
+  "career_entry_candidate": "https://careers.ex-001.example/",
+  "evidence_urls": [],
+  "email_policy": "VERIFY_BEFORE_CONTACT"
+ },
+ {
+  "catalog_id": "EX-002",
+  "name": "Litware Construction",
+  "group_key": "ex-002",
+  "priority": "P1",
+  "sector": "Example",
+  "career_entry_candidate": "https://careers.ex-002.example/",
+  "evidence_urls": [],
+  "email_policy": "VERIFY_BEFORE_CONTACT"
+ },
+ {
+  "catalog_id": "EX-003",
+  "name": "Adatum Consulting Engineers",
+  "group_key": "ex-003",
+  "priority": "P2",
+  "sector": "Example",
+  "career_entry_candidate": "https://careers.ex-003.example/",
+  "evidence_urls": [],
+  "email_policy": "NO_CV_BY_EMAIL"
+ },
+ {
+  "catalog_id": "EX-004",
+  "name": "Proseware Infrastructure",
+  "group_key": "ex-004",
+  "priority": "P1",
+  "sector": "Example",
+  "career_entry_candidate": "https://careers.ex-004.example/",
+  "evidence_urls": [],
+  "email_policy": "VERIFY_BEFORE_CONTACT"
+ }
+]

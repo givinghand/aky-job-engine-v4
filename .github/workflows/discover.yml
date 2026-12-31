@@ -1,0 +1,47 @@
+name: Discover jobs
+on:
+  schedule:
+    - cron: '17 3,8,13,18 * * 1-6' # UTC; Istanbul is UTC+3 all year
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: Set by the scheduler. Leave empty.
+        type: string
+        default: ''
+      dry_run:
+        description: Force simulation. Unticking it does not enable live sending by itself.
+        type: boolean
+        default: true
+      source:
+        description: One source id from config/source_registry.yaml, or all
+        type: string
+        default: all
+permissions:
+  contents: read
+concurrency:
+  group: aky-state
+  cancel-in-progress: false
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      AKY_SLOT: ${{ inputs.slot }}
+      TZ: Europe/Istanbul
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
+      ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+      ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup-engine
+        with: {database-url: "${{ secrets.DATABASE_URL }}"}
+      - name: Collect and checkpoint
+        env:
+          SOURCE: ${{ inputs.source || 'all' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+        run: python -m aky_job_engine.cli discover --source "$SOURCE" --max-items 800 $FORCE
+      - if: always() && env.DATABASE_URL != ''
+        uses: ./.github/actions/save-state

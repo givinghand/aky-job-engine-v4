@@ -1,0 +1,6 @@
+# Switch for the hosted Supabase project.
+# false: no workflow creates a table, a bucket or a row there, even when the secrets exist; runs use the pilot database.
+# Plan: docs/SUPABASE_SETUP.md. DRY_RUN is a separate switch and stays on.
+approved: true
+# Private file bucket aky-private for the profile, CVs and backups.
+storage_approved: true

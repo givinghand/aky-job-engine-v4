@@ -1,0 +1,49 @@
+name: Set up engine
+description: Installs pinned dependencies and provides a migrated database (Supabase, or an empty throwaway one)
+inputs:
+  database-url: {description: Supabase connection string or empty, required: false, default: ""}
+  extras: {description: uv extras flag, required: false, default: ""}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with: {python-version: "3.12"}
+    - name: Install locked dependencies
+      shell: bash
+      env: {EXTRAS: "${{ inputs.extras }}"}
+      run: |
+        python -m pip install -q uv==0.11.32
+        # shellcheck disable=SC2086
+        uv sync -q --frozen --no-dev $EXTRAS
+        echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+    - name: Choose the database
+      id: pick
+      shell: bash
+      env: {URL: "${{ inputs.database-url }}"}
+      run: |
+        target=pilot
+        if [ -n "$URL" ]; then
+          if grep -qx 'approved: true' config/hosted_database.yaml; then
+            target=hosted
+          else
+            # Opens a connection and reads one constant. Nothing is created before the owner approves.
+            DATABASE_URL="$URL" python -m aky_job_engine.cli check-database || true
+          fi
+        fi
+        echo "target=$target" >> "$GITHUB_OUTPUT"
+    - name: Use Supabase
+      if: steps.pick.outputs.target == 'hosted'
+      shell: bash
+      env: {URL: "${{ inputs.database-url }}"}
+      run: |
+        echo "DATABASE_URL=$URL" >> "$GITHUB_ENV"
+        DATABASE_URL="$URL" python -m aky_job_engine.cli migrate
+    - name: Start an empty throwaway database
+      if: steps.pick.outputs.target == 'pilot'
+      shell: bash
+      run: |
+        docker run -d --name pilot-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5432:5432 postgres:17-alpine >/dev/null
+        for _ in $(seq 60); do docker exec pilot-db pg_isready -q -h 127.0.0.1 -U postgres && break; sleep 1; done
+        export DATABASE_URL=postgresql://postgres@127.0.0.1:5432/postgres
+        echo "DATABASE_URL=$DATABASE_URL" >> "$GITHUB_ENV"
+        python -m aky_job_engine.cli migrate

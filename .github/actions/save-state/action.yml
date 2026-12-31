@@ -1,0 +1,7 @@
+name: Public run summary
+description: Writes source health and timing to the job summary. No posting, application or document leaves the database
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python -m aky_job_engine.cli report

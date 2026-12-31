@@ -1,0 +1,71 @@
+name: Add a posting
+run-name: Add a posting
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Job title, exactly as in the posting
+        type: string
+        required: true
+      company:
+        description: Company
+        type: string
+        required: true
+      url:
+        description: Link to the posting
+        type: string
+        required: true
+      text:
+        description: Paste the whole posting text here
+        type: string
+        required: true
+      location:
+        description: Place
+        type: string
+        default: 'Istanbul, Türkiye'
+      dry_run:
+        description: Force simulation. Unticking it does not enable live sending by itself.
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: aky-state
+  cancel-in-progress: false
+jobs:
+  add-posting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TZ: Europe/Istanbul
+      SEARCH_AREAS: ${{ vars.SEARCH_AREAS || '' }}
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'true' }}
+      SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
+      CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
+      CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
+      TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      APPLICATION_SUBMISSION_ENABLED: ${{ vars.APPLICATION_SUBMISSION_ENABLED || 'false' }}
+      AUTO_APPROVED_SCOPE: ${{ vars.AUTO_APPROVED_SCOPE || 'false' }}
+      SEND_KILL_SWITCH: ${{ vars.SEND_KILL_SWITCH || 'false' }}
+      MAX_APPLICATIONS_PER_DAY: ${{ vars.MAX_APPLICATIONS_PER_DAY || '3' }}
+      TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
+      TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup-engine
+        with: {database-url: "${{ secrets.DATABASE_URL }}"}
+      - name: Store the posting
+        # Read from the event file: a value in `env` would be printed in the log.
+        run: |
+          field() { jq -r --arg k "$1" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH"; }
+          POSTING_TEXT=$(field text)
+          export POSTING_TEXT
+          python -m aky_job_engine.cli add-posting --title "$(field title)" --company "$(field company)" --url "$(field url)" --location "$(field location)"
+      - name: Build the CV and the letter, mail them to the owner
+        run: python -m aky_job_engine.cli process --limit 15
+      - if: always() && env.DATABASE_URL != ''
+        uses: ./.github/actions/save-state

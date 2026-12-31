@@ -1,0 +1,25 @@
+# Uygulama durumu
+
+Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED_BY_PROVIDER`, `NOT_STARTED`.
+`LIVE_VERIFIED` yalnız gerçek dış sistemle çalıştığı görülen parça için kullanılır. "Önceki depo" yazan kanıt, bu kodun taşındığı özel arşivdedir.
+
+| Modül | Durum | Kanıt ve eksik |
+|---|---|---|
+| Veritabanı şeması, RLS, roller | TESTED_DRY_RUN | PostgreSQL 17, `tests/security/test_gates.py` |
+| Supabase veritabanı ve özel dosya alanı | LIVE_VERIFIED | Önceki depo, 31 Aralık 2026 |
+| Özel profil, ana CV kilidi | TESTED_DRY_RUN | `tests/integration/test_profile_and_engine.py` |
+| Tek aktif motor, geçiş | TESTED_DRY_RUN | Aynı test dosyası |
+| Greenhouse, Lever, Ashby, SmartRecruiters, Jobicy | LIVE_VERIFIED | Önceki depo, gerçek ilan okuma |
+| Adzuna, Hunter | BLOCKED_BY_USER | Anahtar yok |
+| kariyer.net ve LinkedIn uyarı e-postaları | BLOCKED_BY_USER | Ayrıştırıcı yapay örnekle test edildi, gerçek uyarı görülmedi |
+| Filtre, puanlama, arama alanı | TESTED_DRY_RUN | `rules-7` |
+| İlana özel CV ve ön yazı | TESTED_DRY_RUN | [docs/CV_RULES.md](docs/CV_RULES.md) |
+| Otomatik portal başvurusu | BLOCKED_BY_PROVIDER | Adaya açık gönderim API'si olan portal yok, [matris](docs/PROVIDER_MATRIX.md) |
+| E-postayla başvuru, firma e-postası | TESTED_DRY_RUN | Gerçek gönderim yapılmadı |
+| Gmail bağlantısı ve okuma | LIVE_VERIFIED | Önceki depo |
+| Todoist | TESTED_DRY_RUN | Proje okunuyor, gerçek görev açılmadı |
+| Ortak köprü (SQL ve Edge Function) | TESTED_DRY_RUN | `tests/contract`. Supabase'e kurulmadı |
+| Supabase Cron zamanlayıcısı | TESTED_DRY_RUN | Önceki depoda bir planlı koşu kendiliğinden başladı ve bitti |
+| Şifreli yedek ve geri yükleme | LIVE_VERIFIED | Önceki depo: yedek alındı, boş veritabanına geri yüklendi, sağlama toplamı tuttu |
+| Gerçek başvuru ve gerçek e-posta pilotu | BLOCKED_BY_USER | Sahibin açık onayı gerekir |
+| Dashboard | NOT_STARTED | [V4 planı](docs/V4_CLOUD_FIRST_IMPLEMENTATION.md) |

@@ -1,0 +1,17 @@
+set search_path = aky;
+create unique index job_source_external on job_postings (source_id, external_id) where external_id is not null;
+create unique index job_source_hash on job_postings (source_id, canonical_hash) where external_id is null;
+create index job_status on job_postings (status);
+create index job_canonical on job_postings (canonical_hash);
+create index job_company on job_postings (company_id);
+create index score_job on job_scores (job_id, evaluated_at desc);
+create index app_state on applications (state, dry_run);
+create index app_company on applications (company_id);
+create index outreach_state on outreach (state, dry_run);
+create index outreach_thread on outreach (thread_id);
+create index outreach_contact on outreach (contact_id);
+create index inbox_outreach on inbox_events (related_outreach_id);
+create index manual_open on manual_actions (created_at) where resolved_at is null;
+create index manual_job on manual_actions (job_id);
+create index runs_workflow on workflow_runs (workflow, started_at desc);
+create index usage_day on llm_usage (created_at);

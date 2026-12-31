@@ -1,0 +1,133 @@
+import pytest
+
+from aky_job_engine.pipelines.classify import prefilter, score, version
+
+BODY = (
+    "We deliver construction and infrastructure projects for energy clients. Cost control, reporting, forecast and "
+    "Primavera P6 schedules in a hybrid office role with stakeholders. 5+ years of experience. " * 3
+)
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Site Manager", "Senior Site Engineer", "Quantity Surveyor", "Senior QS", "Installation Supervisor", "Shift Manager",
+     "Field Engineer", "Construction Superintendent", "Takeoff Specialist", "Metraj Mühendisi", "Şantiye Şefi", "Saha Mühendisi",
+     "Construction Manager", "Demand Planner", "Software Engineer, Project Controls"],
+)  # fmt: skip
+def test_excluded_titles(title):
+    assert prefilter(title)
+    assert score(title, BODY, "Istanbul", None).status == "FILTERED_OUT"
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Project Controls Engineer", "Commercial Manager", "Contracts Manager", "Bid Manager", "Cost Engineer", "PMO Lead",
+     "Tender Manager", "Planning Engineer", "Proje Kontrol Mühendisi", "İhale Yöneticisi", "Sözleşme Yönetimi Uzmanı",
+     "Practical Project & PMO Planner"],
+)  # fmt: skip
+def test_target_titles_shortlisted_in_istanbul(title):
+    assert score(title, BODY, "Istanbul, Türkiye", "hybrid").status == "SHORTLISTED"
+
+
+def test_quantity_mention_does_not_reject_commercial_role():
+    s = score(
+        "Commercial Manager",
+        BODY + " Includes subcontract quantity reconciliation and bills of quantities.",
+        "Istanbul",
+        None,
+    )
+    assert s.status == "SHORTLISTED"
+
+
+def test_quantity_focus_rejects_even_with_a_good_title():
+    s = score(
+        "Cost Engineer",
+        BODY + " Quantity take-off daily. Prepare takeoffs. Quantity survey. Measure quantities.",
+        "Istanbul",
+        None,
+    )
+    assert "QUANTITY_FOCUS" in s.rejected
+
+
+def test_site_focus_rejects():
+    text = BODY + " Daily site supervision, installation supervision, 100% on-site, travel up to 80%."
+    assert "SITE_FOCUS" in score("Project Manager", text, "Istanbul", None).rejected
+
+
+def test_no_sponsorship_blocks_foreign_but_not_turkish_jobs():
+    text = BODY + " You must be authorized to work without visa sponsorship."
+    assert "NO_WORK_AUTHORIZATION_PATH" in score("Cost Engineer", text, "Austin, TX", None).rejected
+    assert score("Cost Engineer", text, "Istanbul", None).status == "SHORTLISTED"
+
+
+def test_location_order():
+    where = ["Kadıköy, Istanbul", "Levent, Istanbul", "Berlin, Germany", "Austin, TX"]
+    points = [score("Cost Engineer", BODY, w, None).dims["location"] for w in where]
+    assert points == sorted(points, reverse=True) and len(set(points)) == 4
+
+
+def test_unknown_place_or_language_needs_review():
+    assert score("Cost Engineer", BODY, "", None).status == "REVIEW_REQUIRED"
+    assert score("Cost Engineer", BODY + " Fluent German is required.", "Istanbul", None).status == "REVIEW_REQUIRED"
+
+
+def test_commercial_title_outside_construction_is_out():
+    text = "Grow our mobile game revenue with brand partners and influencers. " * 10
+    assert "OUT_OF_DOMAIN" in score("Commercial Manager", text, "Istanbul", None).rejected
+
+
+def test_american_job_needs_a_stated_sponsorship_path():
+    s = score("Project Controls Manager", BODY, "Austin, TX", "hybrid")
+    assert "NO_SPONSORSHIP_STATED" in s.flags and s.status != "SHORTLISTED"
+    s = score("Project Controls Manager", BODY + " Visa sponsorship is available.", "Austin, TX", "hybrid")
+    assert "NO_SPONSORSHIP_STATED" not in s.flags
+    assert "NO_SPONSORSHIP_STATED" not in score("Project Controls Manager", BODY, "Frankfurt, Germany", None).flags
+
+
+def test_remote_in_an_unknown_country_is_not_open_remote():
+    assert "UNKNOWN_LOCATION" in score("Cost Engineer", BODY, "Philippines", "remote").flags
+    assert "UNKNOWN_LOCATION" not in score("Cost Engineer", BODY, "Remote - Worldwide", "remote").flags
+    assert score("Cost Engineer", BODY, "Turkey", "remote").status == "SHORTLISTED"
+
+
+@pytest.mark.parametrize(
+    ("area", "place", "workplace", "inside"),
+    [
+        ("ISTANBUL", "Istanbul", None, True),
+        ("ISTANBUL", "İSTANBUL / Türkiye", None, True),
+        ("ISTANBUL", "Avcılar, Türkiye", None, True),
+        ("ISTANBUL", "Türkiye", None, True),
+        ("ISTANBUL", "Ankara / Istanbul", None, True),
+        ("ISTANBUL", "Ankara, Türkiye", None, False),
+        ("ISTANBUL", "İzmir", None, False),
+        ("ISTANBUL", "London, UK", None, False),
+        ("ISTANBUL", "Remote - Worldwide", "remote", False),
+        ("ISTANBUL,REMOTE", "Remote - Worldwide", "remote", True),
+        ("TR", "Ankara, Türkiye", None, True),
+        ("istanbul, uk", "London, UK", None, True),
+        ("ALL", "Philippines", None, True),
+        ("", "Berlin, Germany", None, True),  # empty: the profile's own setting, ALL in the example
+    ],
+)
+def test_search_area(monkeypatch, area, place, workplace, inside):
+    monkeypatch.setenv("SEARCH_AREAS", area)
+    assert ("OUTSIDE_SEARCH_AREA" not in score("Cost Engineer", BODY, place, workplace).rejected) is inside
+
+
+def test_search_area_is_part_of_the_rules_version(monkeypatch):
+    monkeypatch.setenv("SEARCH_AREAS", "TR")
+    first = version()
+    monkeypatch.setenv("SEARCH_AREAS", "UK,TR")
+    assert first != version()
+    monkeypatch.setenv("SEARCH_AREAS", "ISTANBULL")
+    with pytest.raises(ValueError, match="SEARCH_AREAS_UNKNOWN_NAME"):
+        version()
+
+
+def test_a_degree_in_another_field_waits_for_a_person():
+    text = "Project planning and stakeholder reporting for industrial energy systems and commissioning. " * 6
+    need = "Bachelor's degree in mechanical engineering, electrical engineering or a related field."
+    assert "OTHER_DISCIPLINE" in score("Project Manager", text + need, "Istanbul", None).flags
+    assert score("Project Manager", text + need, "Istanbul", None).status != "SHORTLISTED"
+    also = need.replace("electrical", "civil")
+    assert "OTHER_DISCIPLINE" not in score("Project Manager", text + also, "Istanbul", None).flags

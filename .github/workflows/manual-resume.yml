@@ -1,0 +1,88 @@
+name: Manual operation
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Force simulation. Unticking it does not enable live sending by itself.
+        type: boolean
+        default: true
+      operation:
+        description: What to do
+        type: choice
+        required: true
+        options: [doctor, alert-shapes, queue, process, outreach, inbox, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, stop, resume]
+      id:
+        description: Application id (receipt, receipt-seen-by-me, not-submitted), job id (shortlist, reject) or company id (set-domain)
+        type: string
+      value:
+        description: Receipt number, reason, domain or note
+        type: string
+      confirm:
+        description: "approve-outreach-tr: I APPROVE LIVE SENDING. engine-switch: MAKE THIS REPOSITORY ACTIVE"
+        type: string
+      max_per_day:
+        description: Daily cap for approve-outreach-tr
+        type: string
+        default: '1'
+permissions:
+  contents: read
+concurrency:
+  group: aky-state
+  cancel-in-progress: false
+jobs:
+  manual-resume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: Europe/Istanbul
+      SEARCH_AREAS: ${{ vars.SEARCH_AREAS || '' }}
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
+      CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
+      CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
+      DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+      ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+      HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
+      OUTREACH_SENDING_ENABLED: ${{ vars.OUTREACH_SENDING_ENABLED || 'false' }}
+      AUTO_APPROVED_SCOPE: ${{ vars.AUTO_APPROVED_SCOPE || 'false' }}
+      SEND_KILL_SWITCH: ${{ vars.SEND_KILL_SWITCH || 'false' }}
+      MAX_OUTREACH_PER_DAY: ${{ vars.MAX_OUTREACH_PER_DAY || '1' }}
+      TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
+      TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
+      APPLICATION_SUBMISSION_ENABLED: ${{ vars.APPLICATION_SUBMISSION_ENABLED || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup-engine
+        with: {database-url: "${{ secrets.DATABASE_URL }}"}
+      - name: Run the chosen operation
+        env:
+          OP: ${{ inputs.operation }}
+        run: |
+          # Read from the event file: a value in `env` would be printed in the log.
+          field() { jq -r --arg k "$1" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH"; }
+          ID=$(field id); VALUE=$(field value); CONFIRM=$(field confirm); MAX_PER_DAY=$(field max_per_day)
+          cli="python -m aky_job_engine.cli"
+          case "$OP" in
+            doctor|alert-shapes|process|outreach|inbox|reconcile|stop|resume|queue|bridge-check|check-profile) $cli "$OP" ;;
+            receipt) $cli receipt --application "$ID" --receipt-id "$VALUE" ;;
+            receipt-seen-by-me) $cli receipt --application "$ID" --receipt-id "$VALUE" --kind USER_CONFIRMED ;;
+            not-submitted) $cli not-submitted --application "$ID" ;;
+            shortlist) $cli override --job "$ID" --status SHORTLISTED --reason "$VALUE" ;;
+            reject) $cli override --job "$ID" --status FILTERED_OUT --reason "$VALUE" ;;
+            set-domain) $cli set-domain --company "$ID" --domain "$VALUE" ;;
+            scheduler-on|scheduler-off|scheduler-status) $cli scheduler "${OP#scheduler-}" ;;
+            engine-status) $cli engine status ;;
+            engine-switch) $cli engine switch --confirm "$CONFIRM" ;;
+            init-storage) $cli init-storage ;;
+            approve-outreach-tr)
+              $cli approve-scope --kind outreach --countries TR --max-per-day "$MAX_PER_DAY" --days 14 --note "$VALUE" --confirm "$CONFIRM" \
+                --families PROJECT_CONTROLS_PMO COST_VALUE_ENGINEERING CONTRACTS_COMMERCIAL TENDER_BID_MANAGEMENT TECHNICAL_ADVISORY_EPCM ;;
+            *) echo "Unknown operation"; exit 1 ;;
+          esac
+      - if: always() && env.DATABASE_URL != ''
+        uses: ./.github/actions/save-state

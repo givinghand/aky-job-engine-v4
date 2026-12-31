@@ -1,0 +1,99 @@
+{
+ "name": "Alex Example",
+ "location": "Istanbul, Türkiye",
+ "links": {
+  "example.com/alex": "https://example.com/alex",
+  "example.org/portfolio": "https://example.org/portfolio"
+ },
+ "source_ref": "EXAMPLE_CV",
+ "headline": "PROJECT CONTROLS MANAGER | COST CONTROL | CONTRACTS",
+ "summary": "Civil Engineer (BSc) and **Project Controls Manager** with 7 years on commercial building and transport projects, covering budgets, schedules, change records and client reporting.",
+ "cover_focus": [
+  [
+   "PROJECT CONTROLS",
+   "COST CONTROL"
+  ],
+  [
+   "CONTRACTS",
+   "TENDERS"
+  ]
+ ],
+ "roles": [
+  {
+   "id": "north",
+   "title": "Commercial Controls Lead",
+   "dates": "Jan 2025 – Present",
+   "employer": "Northwind Contracting",
+   "line": "Northwind Contracting — Example Logistics Centre"
+  },
+  {
+   "id": "contoso",
+   "title": "Tender Consultant",
+   "dates": "Mar 2023 – Dec 2024",
+   "employer": "Contoso Projects",
+   "line": "Contoso Projects — International Tenders"
+  },
+  {
+   "id": "fabrikam",
+   "title": "Planning Engineer",
+   "dates": "Jun 2021 – Feb 2023",
+   "employer": "Fabrikam Construction",
+   "line": "Fabrikam Construction — Example Tower"
+  },
+  {
+   "id": "adventure",
+   "title": "Cost Engineer",
+   "dates": "Sep 2019 – May 2021",
+   "employer": "Adventure Works Civil",
+   "line": "Adventure Works Civil — Example Expressway"
+  }
+ ],
+ "education": [
+  "B.Sc., Civil Engineering — Example Technical University | Sep 2015 – Jun 2019",
+  "Certificate, Construction Economics — Example Institute | 2022"
+ ],
+ "credentials": [
+  "Credentials & Memberships",
+  "Oracle Primavera P6 course certificate · Member of the Example Engineers Association."
+ ],
+ "systems": [
+  "Software & Systems",
+  "Oracle Primavera P6, Microsoft Project (MS Project), Power BI, SAP ERP, Microsoft Excel · Navisworks, AutoCAD."
+ ],
+ "languages": [
+  "Languages",
+  "English (Fluent), Turkish (Intermediate)."
+ ],
+ "initiative": [
+  "Side Project",
+  "Maintains an open calculator for site progress at example.org/tools."
+ ],
+ "initiative_links": {
+  "example.org/tools": "https://example.org/tools"
+ },
+ "competencies": {
+  "Project Controls & Planning": [
+   "Project Planning",
+   "Project Scheduling (Oracle Primavera P6)",
+   "Earned Value Management (EVM)",
+   "KPIs",
+   "Look-Ahead Programmes"
+  ],
+  "Cost, Risk & Cash Flow": [
+   "Cost Control",
+   "Value Engineering",
+   "Cash Flow Management",
+   "Budgeting",
+   "Variance Analysis",
+   "Reporting (Power BI)"
+  ],
+  "Commercial & Contracts": [
+   "Change Management",
+   "Claims Management",
+   "Tender Evaluation",
+   "Subcontractor Audits (SAP ERP)",
+   "Stakeholder Management"
+  ]
+ },
+ "footer": "ALEX EXAMPLE | SAMPLE CV | 2026"
+}

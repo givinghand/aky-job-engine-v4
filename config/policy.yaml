@@ -1,0 +1,23 @@
+min_job_fit_score: 75
+review_floor: 60
+manual_task_min_score: 80
+# true also uses facts marked `figure` in the profile. The master CV is used as it is, so they stay out.
+include_commercial_figures: false
+cv_max_pages: 3          # cover plus two pages
+cv_word_budget: 1000     # over this the report shows a note; the document still passes
+ats_max_added_terms: 14
+min_fact_coverage: 0.95
+max_duplicate_bullet_ratio: 0.20
+# Values below are upper bounds; environment variables can lower them, never raise them above `ceilings`.
+ceilings: {applications_per_day: 10, outreach_per_day: 1}
+portal_support:          # API_SUPPORTED | ASSISTED_BROWSER | MANUAL_ONLY | UNSUPPORTED
+  greenhouse: {class: ASSISTED_BROWSER, why: "Submitting needs the employer's own Job Board API key. Public endpoint only lists jobs."}
+  lever:      {class: ASSISTED_BROWSER, why: "Posting an application needs an API key issued by the employer."}
+  ashby:      {class: ASSISTED_BROWSER, why: "applicationForm.submit needs the employer's API key; the public endpoint only lists jobs."}
+  adzuna:     {class: MANUAL_ONLY, why: "Aggregator: it redirects to the employer's site and accepts no applications."}
+  jobicy:     {class: MANUAL_ONLY, why: "Aggregator: it links to the employer's site and accepts no applications."}
+  rss:        {class: MANUAL_ONLY, why: "Feed only."}
+  smartrecruiters: {class: ASSISTED_BROWSER, why: "Applying by API needs a key issued by the employer. The public endpoint only lists jobs."}
+  manual:     {class: MANUAL_ONLY, why: "Added by hand; apply on the page it came from."}
+  inbox:      {class: MANUAL_ONLY, why: "Link from an alert e-mail, provider unknown until resolved."}
+  linkedin:   {class: UNSUPPORTED, why: "Automation is against its user agreement."}

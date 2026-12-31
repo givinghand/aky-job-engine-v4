@@ -1,0 +1,6 @@
+# Lock of the owner's master CV. The texts and files are in the private bucket; only their fingerprints are here.
+# A run stops when the private content no longer matches. Change a line only when the owner replaces the master CV.
+master_text_sha256: 091d6f9b282895d91928a85f901664f30b767ee995bc9b51ba1a6c9fb760b2de
+cover_sha256: 2d3525c758df6a24164e3c1247dbe1e4d96f74214e5e1fc50fd4cf209b7e662e
+masters:
+  master_v18.pdf: 61410cd19607f86615797de9a2f724e532b8d66c43937287052a55a8ee28376c

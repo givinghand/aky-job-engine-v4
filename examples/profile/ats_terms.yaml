@@ -1,0 +1,56 @@
+# Example dictionary. When a posting uses a term (`p`, or its Turkish form in a Turkish posting) that the master CV does not
+# spell the same way, the tailored CV gets it.
+#   g: 0 | 1 | 2   the competency group it joins: only for terms the CV supports under another spelling.
+#   g: '-'         no recorded experience: it goes to the "Role Focus & Development Areas" line, which claims none.
+# Licences, certificates, degrees and language levels never belong here: they are facts, so they are only reported as gaps.
+terms:
+  - {t: "Project Management", tr: "Proje Yönetimi", p: 'project management|proje y[öo]netimi', g: 0}
+  - {t: "Programme Management", p: 'program(me)? management', g: 0}
+  - {t: "Project Planning", tr: "Planlama", p: 'project planning|planning engineer|planlama', g: 0}
+  - {t: "Project Scheduling", tr: "İş Programı", p: 'schedul|i[şs] program[ıi]', g: 0}
+  - {t: "Primavera P6", p: 'primavera|\bp6\b', g: 0}
+  - {t: "Critical Path Method (CPM)", tr: "Kritik Yol", p: 'critical path|\bcpm\b|kritik yol', g: 0}
+  - {t: "Baseline Schedules", p: 'baseline', g: 0}
+  - {t: "Earned Value Management (EVM)", tr: "Kazanılmış Değer", p: 'earned value|\bevms?\b|kazan[ıi]lm[ıi][şs] de[ğg]er', g: 0}
+  - {t: "KPIs", p: '\bkpis?\b|key performance indicator', g: 0}
+  - {t: "Progress Reporting", tr: "İlerleme Raporu", p: 'progress report|monthly report|ilerleme rapor|ayl[ıi]k rapor', g: 0}
+  - {t: "Building Information Modelling (BIM)", p: '\bbim\b|building information model', g: 0}
+  - {t: "Schedule Risk Analysis (SRA)", p: 'schedule risk|quantitative risk|\bqsra\b|\bqcra\b', g: '-'}
+  - {t: "Work Breakdown Structure (WBS)", p: '\bwbs\b|work breakdown', g: '-'}
+  - {t: "Project Management Office (PMO)", p: '\bpmo\b|project management office', g: '-'}
+  - {t: "Common Data Environment (CDE)", p: '\bcde\b|common data environment', g: '-'}
+  - {t: "ISO 19650", p: 'iso ?19650', g: '-'}
+  - {t: "Commissioning", tr: "Devreye Alma", p: 'commissioning|devreye alma', g: '-'}
+  - {t: "Cost Control", tr: "Maliyet Kontrol", p: 'cost control|maliyet kontrol', g: 1}
+  - {t: "Cost Engineering", p: 'cost engineer', g: 1}
+  - {t: "Cost Forecasting", tr: "Maliyet Tahmini", p: 'forecast|maliyet tahmin', g: 1}
+  - {t: "Cash Flow", tr: "Nakit Akışı", p: 'cash ?flow|nakit ak[ıi][şs]', g: 1}
+  - {t: "Variance Analysis", tr: "Sapma Analizi", p: 'variance|sapma analiz', g: 1}
+  - {t: "Value Engineering", tr: "Değer Mühendisliği", p: 'value engineer|de[ğg]er m[üu]hendisli', g: 1}
+  - {t: "Power BI (PowerBI)", p: 'power ?bi', g: 1}
+  - {t: "SAP ERP", p: '\bsap\b|\berp\b', g: 1}
+  - {t: "Cost Estimating", tr: "Keşif", p: 'cost estimat|estimating|ke[şs]if', g: '-'}
+  - {t: "Risk Register", p: 'risk register', g: '-'}
+  - {t: "CAPEX / OPEX", p: '\bcapex\b|\bopex\b|capital expenditure', g: '-'}
+  - {t: "Commercial Management", tr: "Ticari Yönetim", p: 'commercial manage|ticari y[öo]netim', g: 2}
+  - {t: "Claims Management", tr: "Hak Talebi", p: '\bclaims?\b|hak talebi', g: 2}
+  - {t: "Extension of Time (EOT)", tr: "Süre Uzatımı", p: 'extensions? of time|\beots?\b|s[üu]re uzat[ıi]m', g: 2}
+  - {t: "Change Orders", p: 'change order', g: 2}
+  - {t: "Progress Payments", tr: "Hakediş", p: 'progress (payment|claim|billing)|interim payment|payment certificat|hak ?edi[şs]', g: 2}
+  - {t: "Subcontractor Management", tr: "Taşeron Yönetimi", p: 'sub-?contract(or)? manag|ta[şs]eron|alt y[üu]klenici', g: 2}
+  - {t: "Tender Management", tr: "İhale", p: '\btender|ihale', g: 2}
+  - {t: "Request for Proposal (RFP)", p: '\brf[pq]s?\b|request for (proposal|quotation)', g: 2}
+  - {t: "Procurement", tr: "Satın Alma", p: 'procure|sat[ıi]n ?alma', g: 2}
+  - {t: "Negotiation", tr: "Müzakere", p: 'negotiat|m[üu]zakere', g: 2}
+  - {t: "Client Management", tr: "İşveren İlişkileri", p: 'client (manag|relation|facing)|i[şs]veren', g: '-'}
+  - {t: "Contract Administration", p: 'contract administ', g: '-'}
+  - {t: "Contract Management", tr: "Sözleşme Yönetimi", p: 'contracts? manage|s[öo]zle[şs]me y[öo]netimi', g: '-'}
+  - {t: "Delay Analysis", tr: "Gecikme Analizi", p: 'delay analys|gecikme analiz', g: '-'}
+  - {t: "FIDIC", p: '\bfidic\b', g: '-'}
+  - {t: "NEC Contracts (NEC3/NEC4)", p: '\bnec ?[34]?\b', g: '-'}
+  - {t: "Oracle Aconex", p: '\baconex\b', g: '-'}
+  - {t: "Oracle Primavera Unifier", p: '\bunifier\b', g: '-'}
+  - {t: "TILOS", p: '\btilos\b', g: '-'}
+  - {t: "SharePoint", p: 'sharepoint', g: '-'}
+  - {t: "Data Centres", tr: "Veri Merkezi", p: 'data cent(re|er)|veri merkezi', g: '-'}
+  - {t: "MEP", tr: "Elektromekanik", p: '\bmep\b|electromechanical|elektromekanik', g: '-'}

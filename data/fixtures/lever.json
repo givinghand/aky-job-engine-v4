@@ -1,0 +1,44 @@
+[
+ {
+  "id": "a1",
+  "text": "Commercial Manager (Construction)",
+  "hostedUrl": "https://jobs.example.com/a1",
+  "applyUrl": "https://jobs.example.com/a1/apply",
+  "categories": {
+   "location": "Kadıköy, Istanbul",
+   "allLocations": [
+    "Kadıköy, Istanbul"
+   ]
+  },
+  "descriptionPlain": "We deliver EPC and infrastructure projects. You lead commercial management, subcontract agreements, claims and dispute resolution, variation control and contract administration. You also support subcontract quantity reconciliation. Work closely with procurement and vendors, report commercial risks and cash flow to executives. Hybrid office role in our Istanbul office with stakeholder meetings. 6+ years in construction or energy contracting. SAP experience is useful. Some reporting and analysis in Excel is expected every month.",
+  "lists": [
+   {
+    "text": "Requirements",
+    "content": "<li>Contract negotiation</li>"
+   }
+  ],
+  "createdAt": 1798000000000,
+  "workplaceType": "hybrid"
+ },
+ {
+  "id": "a2",
+  "text": "Commercial Manager (Construction)",
+  "hostedUrl": "https://jobs.example.com/a2",
+  "applyUrl": "https://jobs.example.com/a2/apply",
+  "categories": {
+   "location": "Kadıköy, Istanbul",
+   "allLocations": [
+    "Kadıköy, Istanbul"
+   ]
+  },
+  "descriptionPlain": "We deliver EPC and infrastructure projects. You lead commercial management, subcontract agreements, claims and dispute resolution, variation control and contract administration. You also support subcontract quantity reconciliation. Work closely with procurement and vendors, report commercial risks and cash flow to executives. Hybrid office role in our Istanbul office with stakeholder meetings. 6+ years in construction or energy contracting. SAP experience is useful. Some reporting and analysis in Excel is expected every month.",
+  "lists": [
+   {
+    "text": "Requirements",
+    "content": "<li>Contract negotiation</li>"
+   }
+  ],
+  "createdAt": 1798000000000,
+  "workplaceType": "hybrid"
+ }
+]

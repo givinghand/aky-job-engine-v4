@@ -1,0 +1,84 @@
+{
+ "_note": "Sentences and names of the candidate. The engine fills the {fields} and adds nothing.",
+ "file_name": "Alex_Example",
+ "footer_name": "ALEX EXAMPLE",
+ "todoist_project_id": "",
+ "family_focus": {
+  "PROJECT_CONTROLS_PMO": [
+   "project controls and change management",
+   [
+    "adventure-evm",
+    "north-controls"
+   ]
+  ],
+  "COST_VALUE_ENGINEERING": [
+   "cost control and budget reporting",
+   [
+    "adventure-evm",
+    "fabrikam-bim"
+   ]
+  ],
+  "CONTRACTS_COMMERCIAL": [
+   "contract review and claims",
+   [
+    "north-claims",
+    "contoso-risk"
+   ]
+  ],
+  "TENDER_BID_MANAGEMENT": [
+   "tender evaluation and commercial risk",
+   [
+    "contoso-level",
+    "contoso-risk"
+   ]
+  ],
+  "TECHNICAL_ADVISORY_EPCM": [
+   "planning and technical reporting",
+   [
+    "fabrikam-p6",
+    "north-controls"
+   ]
+  ]
+ },
+ "cover_lead": {
+  "PROJECT_CONTROLS_PMO": "PROJECT CONTROLS",
+  "COST_VALUE_ENGINEERING": "COST CONTROL",
+  "CONTRACTS_COMMERCIAL": "CONTRACTS",
+  "TENDER_BID_MANAGEMENT": "TENDERS",
+  "TECHNICAL_ADVISORY_EPCM": "PROJECT CONTROLS"
+ },
+ "lead_group": {
+  "PROJECT_CONTROLS_PMO": 0,
+  "COST_VALUE_ENGINEERING": 1,
+  "CONTRACTS_COMMERCIAL": 2,
+  "TENDER_BID_MANAGEMENT": 2,
+  "TECHNICAL_ADVISORY_EPCM": 0
+ },
+ "letter": {
+  "opening": "I am applying for the {title} role at {company}. I am a civil engineer with 7 years on commercial building and transport projects, with a focus on {focus}.{ask}",
+  "ask": " Your posting puts weight on {skills}, and that is the work I want to do more of.",
+  "examples": "Two examples show how I work. {first} {second}",
+  "third": "{third} My time close to site teams helps me see how a change on site turns into cost and time, and that is the judgement I would bring to this role.",
+  "background": "I hold a B.Sc. in Civil Engineering. My tools include Primavera P6, SAP ERP and Power BI, and I am based in Istanbul.",
+  "close": "I would welcome a short conversation about what the {title} role needs in its first months.",
+  "sign": "Kind regards,\nAlex Example"
+ },
+ "mail": {
+  "subject_en": "Application: {title} | Alex Example",
+  "subject_tr": "Başvuru: {title} | Alex Example",
+  "signature": "Alex Example\nhttps://example.com/alex\n",
+  "background_tr": "Ticari yapı ve ulaşım projelerinde 7 yıl deneyimi olan bir inşaat mühendisiyim ve İstanbul'da yaşıyorum.",
+  "background_en": "I am a civil engineer with 7 years on commercial building and transport projects, based in Istanbul.",
+  "name": "Alex Example"
+ },
+ "forbidden_claims": [
+  "managed (a )?budget of",
+  "(won|awarded) .{0,30}(contracts|tenders)",
+  "\\bpmp\\b",
+  "\\bfidic\\b",
+  "native english"
+ ],
+ "registry_match": {
+  "EX-003": "adatum"
+ }
+}
