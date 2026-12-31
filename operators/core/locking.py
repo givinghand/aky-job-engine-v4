@@ -37,6 +37,8 @@ class PosixFcntlBackend:
     name = "posix-fcntl"
 
     def try_lock(self, fh: IO[bytes]) -> bool:
+        if sys.platform == "win32":
+            raise RuntimeError("PosixFcntlBackend is not available on Windows")
         import fcntl
 
         try:
@@ -46,6 +48,8 @@ class PosixFcntlBackend:
             return False
 
     def unlock(self, fh: IO[bytes]) -> None:
+        if sys.platform == "win32":
+            raise RuntimeError("PosixFcntlBackend is not available on Windows")
         import fcntl
 
         fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
@@ -55,6 +59,8 @@ class WindowsMsvcrtBackend:
     name = "windows-msvcrt"
 
     def try_lock(self, fh: IO[bytes]) -> bool:
+        if sys.platform != "win32":
+            raise RuntimeError("WindowsMsvcrtBackend is only available on Windows")
         import msvcrt
 
         fh.seek(0)
@@ -63,16 +69,18 @@ class WindowsMsvcrtBackend:
             fh.flush()
         fh.seek(0)
         try:
-            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
             return True
         except OSError:
             return False
 
     def unlock(self, fh: IO[bytes]) -> None:
+        if sys.platform != "win32":
+            raise RuntimeError("WindowsMsvcrtBackend is only available on Windows")
         import msvcrt
 
         fh.seek(0)
-        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def default_lock_backend(platform_name: str | None = None) -> LockBackend:
