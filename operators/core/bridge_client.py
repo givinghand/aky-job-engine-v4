@@ -1,7 +1,8 @@
 """Authoritative V3 Bridge API client matching docs/bridge.openapi.yaml (schema 3.0).
 
 Rules enforced (docs/BRIDGE.md & docs/LOCAL_AGENT.md):
-- Uses only ``Authorization: Bearer <AKY_BRIDGE_TOKEN>`` (never Supabase anon/service_role keys).
+- Uses only ``Authorization: Bearer`` with a short-lived access token (never Supabase anon/service_role keys).
+  With a service identity the token is fetched and renewed by itself, see ``session.py``.
 - Every POST includes a stable ``Idempotency-Key`` (8..200 chars, UUID hex by default).
 - Only HTTP 429 and 503 are retried, honoring ``Retry-After`` and reusing the exact same
   ``Idempotency-Key`` and payload. All other 4xx responses stop immediately.
@@ -22,6 +23,7 @@ from typing import Any
 import httpx
 
 from .config import OperatorConfig, OperatorMode
+from .session import Grant, ServiceSession
 
 
 class BridgeError(RuntimeError):
@@ -152,6 +154,28 @@ class OperatorBridgeClient:
         self._owns_client = client is None
         self._client = client or httpx.Client(timeout=config.timeout_seconds)
         self._sleep = sleep_fn
+        self._session = (
+            ServiceSession(self._fetch_token, session_file=config.session_file) if config.service_secret else None
+        )
+
+    def _fetch_token(self, session_id: str | None) -> Grant:
+        """POST /v3/token: the only request that carries the service secret."""
+        body: dict[str, Any] = {
+            "mode": self.config.mode.value,
+            "schema_version": self.config.schema_version,
+            "operator_id": self.config.operator_id,
+        }
+        if session_id:
+            body["session_id"] = session_id
+        try:
+            data = self._request("POST", "/v3/token", json_body=body, bearer=self.config.service_secret)
+        except BridgeConflictError as exc:
+            if session_id and exc.code == "SESSION_ENDED":
+                return self._fetch_token(None)
+            raise
+        if data.get("mode") != self.config.mode.value or data.get("operator_id") != self.config.operator_id:
+            raise BridgeModeMismatchError(403, "MODE_MISMATCH", "The token belongs to another mode or operator")
+        return Grant(str(data["access_token"]), float(data["expires_in"]), str(data["session_id"]))
 
     def close(self) -> None:
         if self._owns_client:
@@ -163,9 +187,9 @@ class OperatorBridgeClient:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def _headers(self, idempotency_key: str | None = None) -> dict[str, str]:
+    def _headers(self, bearer: str, idempotency_key: str | None = None) -> dict[str, str]:
         headers = {
-            "Authorization": f"Bearer {self.config.bridge_token}",
+            "Authorization": f"Bearer {bearer}",
             "Accept": "application/json",
         }
         if idempotency_key is not None:
@@ -215,6 +239,7 @@ class OperatorBridgeClient:
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
         idempotency_key: str | None = None,
+        bearer: str | None = None,
     ) -> dict[str, Any]:
         url = f"{self.config.bridge_url}{path}"
         key = idempotency_key
@@ -225,15 +250,19 @@ class OperatorBridgeClient:
 
         attempts = max(1, self.config.max_retries + 1)
         last_error: BridgeError | None = None
+        renewed = False
+        attempt = -1
 
-        for attempt in range(attempts):
+        while attempt + 1 < attempts:
+            attempt += 1
+            token = bearer or (self._session.token() if self._session else self.config.bridge_token)
             try:
                 response = self._client.request(
                     method,
                     url,
                     params=params,
                     json=json_body if method == "POST" else None,
-                    headers=self._headers(key if method == "POST" else None),
+                    headers=self._headers(token, key if method == "POST" else None),
                 )
             except httpx.HTTPError as exc:
                 last_error = BridgeDegradedError(
@@ -247,6 +276,14 @@ class OperatorBridgeClient:
             body = _parse_json_safe(response)
             if 200 <= response.status_code < 300:
                 return body
+
+            # The token died early (revoked, clock, sleep). Once: a new one, then the same request with the same key.
+            # A 401 means that nothing was done, so this can never do a step twice.
+            if response.status_code == 401 and self._session and bearer is None and not renewed:
+                renewed = True
+                self._session.renew(token)
+                attempt -= 1
+                continue
 
             if response.status_code in {429, 503} and attempt + 1 < attempts:
                 retry_hdr = response.headers.get("retry-after") or body.get("retry_after")

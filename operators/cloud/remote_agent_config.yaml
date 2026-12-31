@@ -34,7 +34,8 @@ execution_guarantees:
 secrets_and_credentials:
   # Supplied exclusively via Remote Agents Environment Variables / Network Secrets.
   bridge_url_env: AKY_BRIDGE_URL
-  bridge_token_env: AKY_BRIDGE_TOKEN
+  service_secret_env: AKY_SERVICE_SECRET # lasting; the operator fetches and renews its access tokens with it
+  bridge_token_env: AKY_BRIDGE_TOKEN # only for a test with a token issued by hand
   operator_id_env: AKY_OPERATOR_ID # must equal the id the token was issued for
   mode_env: AKY_MODE
   never_commit_patterns:

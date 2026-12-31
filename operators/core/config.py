@@ -54,7 +54,7 @@ class OperatorConfig:
     """
 
     bridge_url: str
-    bridge_token: str = field(repr=False)
+    bridge_token: str = field(default="", repr=False)
     operator_id: str = "cloud-op"
     mode: OperatorMode = OperatorMode.DRY_RUN
     runtime: RuntimeTarget = RuntimeTarget.CLOUD
@@ -66,6 +66,8 @@ class OperatorConfig:
     allow_insecure_loopback: bool = False
     lock_dir: Path | None = None
     expected_scopes: tuple[str, ...] = DEFAULT_DRY_RUN_SCOPES
+    service_secret: str = field(default="", repr=False)
+    session_file: Path | None = None
 
     def validate(self) -> None:
         if not self.bridge_url:
@@ -74,9 +76,14 @@ class OperatorConfig:
             is_loopback = self.bridge_url.startswith(("http://127.0.0.1:", "http://localhost:"))
             if not (self.allow_insecure_loopback and is_loopback):
                 raise ValueError("Bridge URL must use https:// (or explicit loopback in test mode)")
-        if not self.bridge_token:
-            raise ValueError("AKY_BRIDGE_TOKEN is required")
-        if not BRIDGE_TOKEN_RE.match(self.bridge_token):
+        if self.service_secret:
+            if not BRIDGE_TOKEN_RE.match(self.service_secret):
+                raise ValueError("AKY_SERVICE_SECRET must match contract format (aky_ + 64 lowercase hex chars)")
+            if self.mode is not OperatorMode.DRY_RUN:
+                raise ValueError("A service identity works in DRY_RUN only")
+        elif not self.bridge_token:
+            raise ValueError("AKY_SERVICE_SECRET (or a short-lived AKY_BRIDGE_TOKEN) is required")
+        elif not BRIDGE_TOKEN_RE.match(self.bridge_token):
             raise ValueError("AKY_BRIDGE_TOKEN must match contract format (aky_ + 64 lowercase hex chars)")
         if not OPERATOR_ID_RE.match(self.operator_id):
             raise ValueError("operator_id must match ^[a-z0-9_-]{2,40}$")
@@ -97,6 +104,7 @@ class OperatorConfig:
             "schema_version": self.schema_version,
             "queue_limit": self.queue_limit,
             "token_configured": bool(self.bridge_token),
+            "service_identity": bool(self.service_secret),
             "expected_scopes": list(self.expected_scopes),
         }
 
@@ -109,6 +117,8 @@ class OperatorConfig:
         operator_id: str | None = None,
         bridge_url: str | None = None,
         bridge_token: str | None = None,
+        service_secret: str | None = None,
+        session_file: Path | None = None,
         dotenv_path: Path | None = None,
         allow_insecure_loopback: bool = False,
     ) -> OperatorConfig:
@@ -130,6 +140,8 @@ class OperatorConfig:
         resolved_id = operator_id or get("AKY_OPERATOR_ID", default_id)
         resolved_url = (bridge_url or get("AKY_BRIDGE_URL", "")).rstrip("/")
         resolved_token = bridge_token or get("AKY_BRIDGE_TOKEN", "")
+        # A token given in code is a deliberate choice; between the two variables the lasting identity wins.
+        resolved_secret = service_secret or ("" if bridge_token else get("AKY_SERVICE_SECRET", ""))
         raw_scopes = get("AKY_OPERATOR_SCOPES", "")
         scopes = tuple(s.strip() for s in raw_scopes.split(",") if s.strip()) if raw_scopes else DEFAULT_DRY_RUN_SCOPES
         raw_lock_dir = get("AKY_OPERATOR_LOCK_DIR", "")
@@ -148,6 +160,8 @@ class OperatorConfig:
             or get("AKY_ALLOW_LOOPBACK", "").lower() in {"1", "true", "yes"},
             lock_dir=lock_dir,
             expected_scopes=scopes,
+            service_secret=resolved_secret,
+            session_file=session_file,
         )
 
 

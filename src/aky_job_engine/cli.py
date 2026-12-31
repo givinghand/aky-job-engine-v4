@@ -301,7 +301,8 @@ def _bridge_test(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str,
     names = [name for name, state in find(s.supabase_url).items() if state == "READY"]
     if not names:
         raise RuntimeError("NO_BRIDGE_ANSWERS")
-    return {"function": names[0]} | bridge_test.run(conn, address(s.supabase_url, names[0]))
+    test = bridge_test.run_auth if a.command == "bridge-auth-test" else bridge_test.run
+    return {"function": names[0]} | test(conn, address(s.supabase_url, names[0]))
 
 
 def _counters(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -486,6 +487,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("check-profile", _check_profile)
     cmd("bridge-check", _bridge_check)
     cmd("bridge-test", _bridge_test)
+    cmd("bridge-auth-test", _bridge_test)
     cmd("counters", _counters)
     c = cmd("bridge-mode", _bridge_mode)
     c.add_argument("mode", choices=["DRY_RUN", "LIVE"])
@@ -522,7 +524,7 @@ def parser() -> argparse.ArgumentParser:
 # Read-only, or work on another database (the restore drill): neither the work lock nor the active-engine rule applies.
 UNGUARDED = {"report", "doctor", "bridge-check", "counters", "check-profile", "restore"}
 # Commands that never look at the candidate's texts, so they run without fetching the private profile.
-NO_PROFILE = {"backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "counters",
+NO_PROFILE = {"backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "counters",
               "init-storage", "upload-profile", "stop", "resume", "receipt", "not-submitted", "set-domain"}  # fmt: skip
 
 

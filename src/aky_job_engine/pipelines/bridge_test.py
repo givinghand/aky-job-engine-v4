@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
@@ -168,6 +169,123 @@ def run(conn: Conn, url: str, client: httpx.Client | None = None, loopback: bool
     return {"operator_id": OPERATOR, "passed": sum(v == "PASS" for v in results.values()), "checks": results}
 
 
+def run_auth(conn: Conn, url: str, client: httpx.Client | None = None, loopback: bool = False) -> dict[str, Any]:
+    """A lasting service identity on the deployed bridge: start, renewal, limits, rotation, revocation.
+
+    It works under its own name with its own secrets, never prints them and revokes them at the end.
+    """
+    if scalar(conn, "select bridge_mode from automation_state") != "DRY_RUN":
+        raise RuntimeError("BRIDGE_IS_NOT_IN_DRY_RUN")
+    name = "readiness-check"
+    web = client or httpx.Client(timeout=30)
+    results: dict[str, str] = {}
+
+    def owner(sql: str, *args: Any) -> Any:
+        out = scalar(conn, sql, (name, *args))
+        conn.commit()
+        return out
+
+    def machine(secret: str) -> OperatorBridgeClient:
+        """What a new cloud machine does: a fresh client that knows only the secret."""
+        return OperatorBridgeClient(
+            OperatorConfig(url, operator_id=name, service_secret=secret, allow_insecure_loopback=loopback), client=web
+        )
+
+    def expect(what: str, want: str, call: Callable[[], Any]) -> Any:
+        out: Any = None
+        try:
+            out, got = call(), "OK"
+        except BridgeError as exc:
+            got = exc.code
+        except Exception as exc:  # only its type: a message can quote an answer
+            got = type(exc).__name__
+        results[what] = "PASS" if got == want else f"FAIL_{got}"
+        return out
+
+    def age_tokens() -> None:
+        conn.execute(
+            """update access_tokens set expires_at = now() - interval '1 second' where session_id in (select s.id from service_sessions s
+               join service_credentials c on c.id = s.credential_id where c.operator_id = %s)""",
+            (name,),
+        )
+        conn.commit()
+
+    def minted() -> int:
+        n = scalar(conn, """select count(*) from access_tokens t join service_sessions s on s.id = t.session_id
+                            join service_credentials c on c.id = s.credential_id where c.operator_id = %s""", (name,))  # fmt: skip
+        conn.commit()
+        return int(n)
+
+    before = _records(conn)
+    conn.commit()
+    held: str | None = None
+    owner("select revoke_service(%s)")  # what an interrupted earlier test may have left
+    secret = owner("select create_service(%s, %s)", ["read", "claim"])
+    try:
+        first, second = machine(secret), machine(secret)
+        doctor = expect("new machine connects by itself", "OK", first.doctor) or {}
+        good = doctor.get("operator_id") == name and doctor.get("mode") == "DRY_RUN"
+        results["identity, mode and scopes"] = "PASS" if good and set(doctor["scopes"]) == {"read", "claim"} else "FAIL"
+        expect("second machine at the same time", "OK", second.doctor)
+
+        bare = OperatorBridgeClient(OperatorConfig(url, secret, operator_id=name, allow_insecure_loopback=loopback), client=web)  # fmt: skip
+        expect("the secret is no access token", "TOKEN_INVALID_OR_EXPIRED", bare.doctor)
+        ask = {"mode": "DRY_RUN", "schema_version": "3.0", "operator_id": name}
+        token = str(first._session and first._session.token())
+        expect("an access token makes no tokens", "SERVICE_CREDENTIAL_INVALID",
+               lambda: first._request("POST", "/v3/token", json_body=ask, bearer=token))  # fmt: skip
+        expect("LIVE token refused", "MODE_MISMATCH",
+               lambda: first._request("POST", "/v3/token", json_body=ask | {"mode": "LIVE"}, bearer=secret))  # fmt: skip
+        expect("scope outside the identity refused", "SCOPE_MISSING",
+               lambda: first.intake(source="other", url="https://example.com/x", title="Test", employer="Test", observed_at=OLD))  # fmt: skip
+
+        items = (expect("queue", "OK", lambda: first.queue(limit=1)) or {"items": []})["items"]
+        if items:
+            job = int(items[0]["job_id"])
+            lease = expect("claim", "OK", lambda: first.claim(job, int(items[0]["revision"])))
+            if lease:
+                held = lease.lease_id
+                expect("another machine cannot use the lease", "LEASE_LOST",
+                       lambda: second.heartbeat(job, lease.lease_id, lease.fencing_token))  # fmt: skip
+                age_tokens()
+                expect("expired token renewed, lease kept", "OK",
+                       lambda: first.heartbeat(job, lease.lease_id, lease.fencing_token))  # fmt: skip
+                if expect(
+                    "release",
+                    "OK",
+                    lambda: first.release(job, lease.lease_id, lease.fencing_token, reason="NOT_STARTED"),
+                ):
+                    held = None
+        else:
+            results["renewal during a lease"] = "NOT_VERIFIED_NO_JOB"
+
+        age_tokens()
+        count = minted()
+        with ThreadPoolExecutor(8) as pool:
+            answers = [f.exception() for f in [pool.submit(first.status) for _ in range(8)]]
+        results["8 renewals at once make one token"] = "PASS" if not any(answers) and minted() == count + 1 else "FAIL"
+
+        fresh = owner("select rotate_service(%s, 1)")
+        expect("rotation: new secret works", "OK", machine(fresh).doctor)
+        expect("rotation: old secret works in the overlap", "OK", machine(secret).doctor)
+        last = owner("select rotate_service(%s, 0)")
+        expect("rotation without overlap: old secret dead", "SERVICE_CREDENTIAL_INVALID", machine(fresh).doctor)
+        expect("rotation without overlap: old session dead", "SERVICE_CREDENTIAL_INVALID", first.doctor)
+        alive = machine(last)
+        expect("rotation without overlap: new secret works", "OK", alive.doctor)
+        owner("select revoke_service(%s)")
+        expect("revoked: open session dead", "SERVICE_CREDENTIAL_INVALID", alive.doctor)
+        expect("revoked: new machine refused", "SERVICE_CREDENTIAL_INVALID", machine(last).doctor)
+    finally:
+        conn.rollback()
+        if held:
+            conn.execute("update job_leases set state = 'RELEASED', closed_at = now() where id = %s", (held,))
+        owner("select revoke_service(%s)")
+    results["records unchanged"] = "PASS" if _records(conn) == before else "FAIL"
+    conn.commit()
+    return {"operator_id": name, "passed": sum(v == "PASS" for v in results.values()), "checks": results}
+
+
 def counters(conn: Conn) -> dict[str, Any]:
     """Simulated and real records side by side. Counts and codes only."""
 
@@ -188,6 +306,11 @@ def counters(conn: Conn) -> dict[str, Any]:
         "leases": rows("select operator_id, dry_run, state, count(*) as n from job_leases group by 1,2,3 order by 1,2,3"),
         "tokens": rows("""select operator_id, mode, array_to_string(scopes, ',') as scopes, count(*) as issued,
             count(*) filter (where revoked_at is null and expires_at > now()) as alive, max(expires_at)::text as last_expiry from api_tokens group by 1,2,3 order by 1"""),
+        "services": rows("""select a.operator_id, a.mode, array_to_string(a.scopes, ',') as scopes,
+            (select count(*) from service_credentials c where c.operator_id = a.operator_id and (c.valid_until is null or c.valid_until > now())) as live_secrets,
+            (select max(c.last_used_at)::text from service_credentials c where c.operator_id = a.operator_id) as last_used,
+            (select count(*) from service_sessions s join service_credentials c on c.id = s.credential_id where c.operator_id = a.operator_id) as sessions
+            from service_accounts a order by 1"""),
         "bridge_calls": rows("""select actor, event_code, coalesce(safe_metadata->>'outcome', safe_metadata->>'code', '') as detail, count(*) as n, max(occurred_at)::text as last
-            from audit_log where event_code like 'BRIDGE_%' or event_code like 'TOKEN_%' group by 1,2,3 order by 1,2,3"""),
+            from audit_log where event_code like 'BRIDGE_%' or event_code like 'TOKEN_%' or event_code like 'SERVICE_%' group by 1,2,3 order by 1,2,3"""),
     }  # fmt: skip
