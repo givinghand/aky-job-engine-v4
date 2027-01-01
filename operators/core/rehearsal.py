@@ -139,11 +139,23 @@ class RehearsalBridge:
 
 
 def open_driver(
-    base_url: str, driver: str = "auto"
+    base_url: str,
+    driver: str = "auto",
+    *,
+    browser_channel: str = "auto",
+    profile_dir: Any = None,
+    headless: bool = True,
+    on_manual_auth: Any = None,
 ) -> tuple[str, AbstractContextManager[BrowserPortalSubmitter | FormPortalSubmitter]]:
     """The browser when there is one. `browser` insists on it, `form` leaves it out."""
     if driver != "form":
-        browser = BrowserPortalSubmitter(base_url)
+        browser = BrowserPortalSubmitter(
+            base_url,
+            browser_channel=browser_channel,
+            profile_dir=profile_dir,
+            headless=headless,
+            on_manual_auth=on_manual_auth,
+        )
         try:
             return "browser", _Started(browser.__enter__())
         except BrowserUnavailable:

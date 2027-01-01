@@ -39,7 +39,11 @@ GATES = {
     SecurityGateKind.MFA: "MFA",
     SecurityGateKind.ACCESS_DENIED: "ACCESS_DENIED",
     SecurityGateKind.UNSUPPORTED_AUTH: "UNSUPPORTED_AUTH",
+    SecurityGateKind.ACCOUNT_RESTRICTED: "ACCOUNT_RESTRICTED",
+    SecurityGateKind.RATE_LIMITED: "RATE_LIMITED",
+    SecurityGateKind.MAINTENANCE: "MAINTENANCE",
 }
+DEFERRED_PLATFORM_GATES = frozenset({"RATE_LIMITED", "MAINTENANCE"})
 DEFERRED_PACK_CODES = frozenset({"NOT_READY", "PACK_STALE", "NEEDS_JD"})
 SIGNED_URL_EXPIRED_STATUSES = frozenset({400, 401, 403, 404, 410})
 USED_TARGET_CODES = frozenset({"TARGET_ALREADY_USED", "CHANNEL_ALREADY_USED"})
@@ -386,18 +390,27 @@ class BatchOperator:
                 )
                 return "CLOSED", "JOB_CLOSED", ""
             code, detail = self._wall(platform, answer)
-            specific = handoff_code(code, detail)
+            if code in DEFERRED_PLATFORM_GATES:
+                paused_platforms.add(platform)
+                tell(self.bridge, health_key, WALL_STATUS[code])
+                self.bridge.release(*held, reason="STOPPED_BEFORE_SUBMIT", code=code)
+                return "PLATFORM_PAUSED", code, detail
+            handoff_arg = "ACCESS_DENIED" if code == "ACCOUNT_RESTRICTED" else code
+            specific = handoff_code(handoff_arg, detail)
             questions = answer.questions if specific in {"UNKNOWN_QUESTION", "FORM_CHANGED"} else ()
             try:
                 self.bridge.handoff(*held, specific, questions)
             except BridgeError as exc:  # a bridge without the detailed codes takes the general one
-                if exc.code != "BAD_CODE" or specific == code:
+                if exc.code != "BAD_CODE" or specific == handoff_arg:
                     raise
-                specific = code
-                self.bridge.handoff(*held, code, answer.questions if code == "UNKNOWN_QUESTION" else ())
+                specific = handoff_arg
+                self.bridge.handoff(*held, handoff_arg, answer.questions if handoff_arg == "UNKNOWN_QUESTION" else ())
             if code in WALL_STATUS:
                 paused_platforms.add(platform)
-                tell(self.bridge, health_key, WALL_STATUS[code])
+                reported_status = (
+                    "SESSION_EXPIRED" if code == "LOGIN_REQUIRED" and "SESSION" in detail.upper() else WALL_STATUS[code]
+                )
+                tell(self.bridge, health_key, reported_status)
             return "HANDOFF", specific, detail
 
         if answer.outcome == "APPLIED_CONFIRMED" and answer.pdf_sha256_echo != cv.sha256:

@@ -88,9 +88,13 @@ def intake(bridge: OperatorBridgeClient, path: Path) -> dict[str, Any]:
 
 def deliver(bridge: OperatorBridgeClient, jobs: list[int], out: Path) -> dict[str, Any]:
     """Downloads the four documents of every job into out/job_<id>_r<revision>/ and checks their hashes."""
+    from .paths import is_inside_onedrive
+
     out = out.expanduser().resolve()
     if out == REPOSITORY or out.is_relative_to(REPOSITORY):
         raise ValueError("Documents never go into the repository; pick a folder outside it")
+    if is_inside_onedrive(out):
+        raise ValueError("Documents never go into a OneDrive sync folder; pick a local private folder")
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
     done: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []

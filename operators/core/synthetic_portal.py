@@ -86,12 +86,18 @@ def _page(body: str) -> str:
     return f"<!doctype html><meta charset=utf-8><title>Synthetic portal</title>{body}"
 
 
-def _form_page(state: SyntheticPortalState, job: str) -> tuple[int, str]:
+def _form_page(state: SyntheticPortalState, job: str, *, cookie_header: str = "") -> tuple[int, str]:
     fault = state.faults.get(job, "")
     if fault == "captcha":
         return 403, _page("<h1>Verify you are human</h1><div class=h-captcha></div>")
     if fault == "expired":
         return 401, _page("<h1>Session expired</h1>")
+    if fault == "cookie_auth":
+        if not state.has_valid_cookie(cookie_header):
+            return 401, _page("<h1>Session expired</h1><p>Please sign in via /login</p>")
+    if fault == "mfa_cookie":
+        if not state.has_valid_cookie(cookie_header, require_mfa=True):
+            return 401, _page("<h1>Two-factor MFA verification code required</h1><p>Complete /mfa</p>")
     if fault == "closed":
         return 410, _page("<h1>This posting has closed</h1><p>No longer accepting applications.</p>")
     if fault == "external_redirect":
@@ -178,6 +184,7 @@ def _form_answer(state: SyntheticPortalState, job: str, content_type: str, raw: 
 @dataclass
 class SyntheticPortalState:
     sessions: dict[str, float] = field(default_factory=dict)
+    mfa_verified_sessions: set[str] = field(default_factory=set)
     drafts: dict[str, dict[str, Any]] = field(default_factory=dict)
     receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
     submitted_jobs: set[str] = field(default_factory=set)
@@ -187,11 +194,35 @@ class SyntheticPortalState:
     faults: dict[str, str] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def create_session(self, ttl_seconds: float = 3600.0) -> str:
+    def create_session(self, ttl_seconds: float = 3600.0, *, mfa_verified: bool = False) -> str:
         token = "SYN-SESS-" + secrets.token_hex(8)
         with self.lock:
             self.sessions[token] = time.time() + ttl_seconds
+            if mfa_verified:
+                self.mfa_verified_sessions.add(token)
         return token
+
+    def verify_mfa(self, token: str) -> bool:
+        with self.lock:
+            exp = self.sessions.get(token)
+            if exp is not None and exp > time.time():
+                self.mfa_verified_sessions.add(token)
+                return True
+        return False
+
+    def has_valid_cookie(self, cookie_header: str, *, require_mfa: bool = False) -> bool:
+        cookie_val: str | None = None
+        for part in cookie_header.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "aky_syn_sess":
+                cookie_val = v.strip()
+                break
+        if not self.is_valid_session(cookie_val):
+            return False
+        if require_mfa:
+            with self.lock:
+                return cookie_val in self.mfa_verified_sessions
+        return True
 
     def expire_session(self, token: str) -> None:
         with self.lock:
@@ -239,11 +270,13 @@ class SyntheticPortalServer:
                 self.end_headers()
                 self.wfile.write(raw)
 
-            def _send_page(self, code: int, page: str) -> None:
+            def _send_page(self, code: int, page: str, *, set_cookie: str | None = None) -> None:
                 raw = page.encode("utf-8")
                 self.send_response(code)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
+                if set_cookie:
+                    self.send_header("Set-Cookie", set_cookie)
                 self.end_headers()
                 self.wfile.write(raw)
 
@@ -272,8 +305,26 @@ class SyntheticPortalServer:
                 if self.path == "/api/gate/unsupported-auth":
                     self._send_json(401, {"error": "Hardware security key / Passkey WebAuthn required"})
                     return
+                if self.path == "/login":
+                    token = state.create_session(ttl_seconds=3600.0, mfa_verified=False)
+                    self._send_page(
+                        200,
+                        _page("<h1>Synthetic session established</h1>"),
+                        set_cookie=f"aky_syn_sess={token}; Path=/; Max-Age=3600; HttpOnly",
+                    )
+                    return
+                if self.path == "/mfa":
+                    token = state.create_session(ttl_seconds=3600.0, mfa_verified=True)
+                    self._send_page(
+                        200,
+                        _page("<h1>Synthetic MFA completed</h1>"),
+                        set_cookie=f"aky_syn_sess={token}; Path=/; Max-Age=3600; HttpOnly",
+                    )
+                    return
                 if self.path.startswith("/apply/"):
-                    code, page = _form_page(state, self.path.rsplit("/", 1)[-1])
+                    code, page = _form_page(
+                        state, self.path.rsplit("/", 1)[-1], cookie_header=self.headers.get("Cookie", "")
+                    )
                     self._send_page(code, page)
                     return
                 if self.path == "/api/jobs":

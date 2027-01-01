@@ -30,6 +30,7 @@ class RuntimeTarget(StrEnum):
 
 
 CLOUD_CONFIG = Path(__file__).resolve().parents[1] / "cloud" / "remote_agent_config.yaml"
+DESKTOP_CONFIG = Path(__file__).resolve().parents[1] / "local" / "desktop_config.yaml"
 
 
 def cloud_defaults(path: Path | None = None) -> dict[str, str]:
@@ -37,6 +38,18 @@ def cloud_defaults(path: Path | None = None) -> dict[str, str]:
     data = yaml.safe_load((path or CLOUD_CONFIG).read_text(encoding="utf-8"))["defaults"]
     if data.get("mode") != OperatorMode.DRY_RUN.value:
         raise ValueError("The deployment file may only say DRY_RUN")
+    return {
+        "AKY_BRIDGE_URL": str(data["bridge_url"]),
+        "AKY_OPERATOR_ID": str(data["operator_id"]),
+        "AKY_MODE": OperatorMode.DRY_RUN.value,
+    }
+
+
+def desktop_defaults(path: Path | None = None) -> dict[str, str]:
+    """Public, non-secret defaults for the Windows/local Desktop operator (antigravity-desktop-v4)."""
+    data = yaml.safe_load((path or DESKTOP_CONFIG).read_text(encoding="utf-8"))["defaults"]
+    if data.get("mode") != OperatorMode.DRY_RUN.value:
+        raise ValueError("The desktop deployment file may only say DRY_RUN")
     return {
         "AKY_BRIDGE_URL": str(data["bridge_url"]),
         "AKY_OPERATOR_ID": str(data["operator_id"]),
@@ -137,7 +150,10 @@ class OperatorConfig:
         service_secret: str | None = None,
         session_file: Path | None = None,
         dotenv_path: Path | None = None,
+        lock_dir: Path | None = None,
         allow_insecure_loopback: bool = False,
+        use_desktop_defaults: bool = False,
+        secret_store: Any = None,
     ) -> OperatorConfig:
         file_env = parse_dotenv_file(dotenv_path) if dotenv_path else {}
 
@@ -145,7 +161,12 @@ class OperatorConfig:
             """Pasted values often bring a space or a line break along. A blank value counts as not set."""
             return os.environ.get(name, "").strip() or file_env.get(name, "").strip() or default
 
-        public = cloud_defaults() if runtime is RuntimeTarget.CLOUD else {}
+        if runtime is RuntimeTarget.CLOUD:
+            public = cloud_defaults()
+        elif use_desktop_defaults:
+            public = desktop_defaults()
+        else:
+            public = {}
 
         named = {v for v in (get("AKY_MODE").upper(), get("AKY_OPERATOR_MODE").upper()) if v}
         if mode is None and len(named) > 1:
@@ -161,10 +182,21 @@ class OperatorConfig:
         resolved_token = (bridge_token or get("AKY_BRIDGE_TOKEN")).strip()
         # A token given in code is a deliberate choice; between the two variables the lasting identity wins.
         resolved_secret = (service_secret or ("" if bridge_token else get("AKY_SERVICE_SECRET"))).strip()
+        if (
+            not resolved_secret
+            and not resolved_token
+            and runtime is RuntimeTarget.LOCAL
+            and (use_desktop_defaults or secret_store is not None)
+        ):
+            from operators.local.secret_store import load_desktop_secret
+
+            stored = load_desktop_secret(resolved_id, store=secret_store)
+            if stored:
+                resolved_secret = stored
         raw_scopes = get("AKY_OPERATOR_SCOPES", "")
         scopes = tuple(s.strip() for s in raw_scopes.split(",") if s.strip()) if raw_scopes else DEFAULT_DRY_RUN_SCOPES
         raw_lock_dir = get("AKY_OPERATOR_LOCK_DIR", "")
-        lock_dir = Path(raw_lock_dir) if raw_lock_dir else None
+        resolved_lock_dir = lock_dir if lock_dir is not None else (Path(raw_lock_dir) if raw_lock_dir else None)
 
         return cls(
             bridge_url=resolved_url,
@@ -177,7 +209,7 @@ class OperatorConfig:
             queue_limit=int(get("AKY_OPERATOR_QUEUE_LIMIT", "10")),
             allow_insecure_loopback=allow_insecure_loopback
             or get("AKY_ALLOW_LOOPBACK", "").lower() in {"1", "true", "yes"},
-            lock_dir=lock_dir,
+            lock_dir=resolved_lock_dir,
             expected_scopes=scopes,
             service_secret=resolved_secret,
             session_file=session_file,
