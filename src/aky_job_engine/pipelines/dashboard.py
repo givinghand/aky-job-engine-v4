@@ -112,6 +112,12 @@ def revoke(conn: Conn) -> dict[str, Any]:
     return {"revoked": n}
 
 
+def _owner(project: Project, action: str, token: str = "") -> httpx.Response:  # nosec B107
+    return project.browser(
+        "POST", "/rest/v1/rpc/aky_owner", {"p_action": action, "p_args": {}, "p_request": None}, token
+    )
+
+
 def check(conn: Conn, project: Project) -> dict[str, Any]:
     """Tries the locks from outside, as a stranger, as an invited person and as a revoked one. Uses its own invented account and removes it."""
     if not project.public.startswith(("sb_publishable_", "eyJ")):
@@ -142,6 +148,8 @@ def check(conn: Conn, project: Project) -> dict[str, Any]:
 
     r = view("overview")
     expect("anonymous_view_refused", r.status_code in (401, 403), r.status_code)
+    r = _owner(project, "list")
+    expect("anonymous_owner_refused", r.status_code in (401, 403), r.status_code)
     r = project.client.get(
         project.base + "/rest/v1/job_postings?limit=1", headers={"apikey": project.public, "Accept-Profile": "aky"}
     )
@@ -208,6 +216,11 @@ def _signed_in(
 ) -> None:
     answers = {v: view(v, token).status_code for v in VIEWS}
     expect("invited_reads_views", set(answers.values()) == {200}, [k for k, v in answers.items() if v != 200])
+    # Nothing is written here: one read of the intervention list, and one action that lacks the confirmation.
+    r = _owner(project, "list", token)
+    expect("owner_list", r.status_code == 200, r.status_code)
+    r = _owner(project, "requeue", token)
+    expect("unconfirmed_action_refused", r.status_code == 400, r.status_code)
 
     def sign(path: str) -> int:
         return project.browser("POST", f"/storage/v1/object/sign/{BUCKET}/{path}", {"expiresIn": 60}, token).status_code
@@ -231,6 +244,7 @@ def _signed_in(
     conn.execute("update dashboard_users set revoked_at = now() where email_hash = %s", (_hash(email),))
     conn.commit()
     expect("revoked_refused", view("overview", token).status_code in (401, 403), "ANSWERED")
+    expect("revoked_owner_refused", _owner(project, "list", token).status_code in (401, 403), "ANSWERED")
     conn.execute("update dashboard_users set revoked_at = null where email_hash = %s", (_hash(email),))
     conn.commit()
     expect("allowed_again", view("overview", token).status_code == 200, "REFUSED")

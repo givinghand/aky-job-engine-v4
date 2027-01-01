@@ -83,7 +83,8 @@ def test_the_check_passes_and_leaves_nothing(side, project):
     _, conn, http = side
     out = dashboard.check(conn, http)
     assert out["failed"] == [] and out["other_accounts"] == 0
-    assert {"cv_link", "profile_link_refused", "backups_link_refused", "signup_refused", "revoked_refused", "signed_out_refused"} <= set(out)  # fmt: skip
+    assert {"cv_link", "profile_link_refused", "backups_link_refused", "signup_refused", "revoked_refused", "signed_out_refused",
+            "anonymous_owner_refused", "owner_list", "unconfirmed_action_refused", "revoked_owner_refused"} <= set(out)  # fmt: skip
     assert "@" not in json.dumps(out)
     with project.admin() as c:
         assert c.execute("select count(*) as n from auth.users").fetchone()["n"] == 1
