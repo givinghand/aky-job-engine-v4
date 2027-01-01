@@ -154,13 +154,14 @@ def _discover(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, An
 def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import Gmail, configured
     from .adapters.storage import storage
-    from .pipelines import channels, digest, manual, reconcile, submit
+    from .pipelines import channels, digest, manual, packs, reconcile, submit
     from .state import motors
 
     work = _work(conn, s, a)
     out: dict[str, Any] = {"reconcile": reconcile.run(conn, s), "answers": channels.sync_answers(conn)}
     for m in ("scoring", "cv"):
         out[m] = motors.run(conn, s, m, work[m])
+    out["cv_recovery"] = packs.recover(conn, s, storage(s))
     out["hand_out"] = submit.hand_out(conn, s)
     out["api_submission"] = motors.run(conn, s, "api_submission", work["api_submission"])
     if configured():

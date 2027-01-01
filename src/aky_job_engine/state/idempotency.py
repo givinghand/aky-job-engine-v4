@@ -49,7 +49,7 @@ def finish(conn: Conn, work_id: int) -> None:
 def fail(conn: Conn, work: dict[str, Any], exc: BaseException) -> None:
     conn.execute(
         """update work_queue set state = case when retry_count >= %s then 'DEAD' else 'PENDING' end, lease_until = null,
-           run_after = now() + make_interval(mins => (5 * power(2, retry_count))::int), last_error_code = %s where id = %s""",
+           run_after = now() + make_interval(secs => 300 * power(2, retry_count) * (0.8 + random() * 0.4)), last_error_code = %s where id = %s""",
         (MAX_ATTEMPTS, error_code(exc), work["id"]),
     )
 

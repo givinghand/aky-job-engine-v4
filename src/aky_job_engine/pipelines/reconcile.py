@@ -15,6 +15,7 @@ def run(conn: Conn, s: Settings, mail: Mail | None = None, tasks: Tasks | None =
     """Settle side effects whose outcome is unknown by asking the provider. Never repeats one blindly."""
     counts = {"expired": expire_in_flight(conn), "found": 0, "retryable": 0, "left": 0}
     scalar(conn, "select expire_leases()")
+    scalar(conn, "select expire_submissions()")
     conn.commit()
     for row in conn.execute(
         "select * from outbox where state = 'UNCERTAIN' and dry_run = %s order by id", (s.dry_run,)
