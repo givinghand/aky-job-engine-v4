@@ -33,7 +33,7 @@ GET sorgu parametreleri de `p_body` içinde verilir.
 | `POST /v4/assistant/intake` | `url, title, employer` zorunlu; `apply_url, location, full_text, source, requisition_id` | `{state: "KNOWN", job_id}` veya `{state: "ACCEPTED", intake_id}` |
 | `POST /v4/assistant/jobs/{job_id}/prepare` | | `{state: "QUEUED" \| "READY"}` |
 | `GET /v4/assistant/jobs/{job_id}/documents` | | `{cv_revision, documents:[{kind, name, bucket, path, sha256}]}` |
-| `GET /v4/assistant/jobs/{job_id}/answers` | | `{salary_expectation, answers:{anahtar: değer}}` |
+| `GET /v4/assistant/jobs/{job_id}/answers` | | `{salary_expectation, profile:{full_name, first_name, last_name, email, phone}, answers:{anahtar: değer}}` |
 | `GET /v4/assistant/jobs/{job_id}/contacts` | | `{contacts:[{name, role, email, source, source_url, selected}]}` |
 | `GET /v4/assistant/jobs/{job_id}/drafts` | | `{drafts:[{language, subject, body, body_after_application, to, state, sent_at}]}` |
 | `POST /v4/assistant/jobs/{job_id}/application-result` | aşağıda | `{application_status, followup}` |

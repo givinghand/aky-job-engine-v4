@@ -48,3 +48,7 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | Windows Desktop operatör (`--runtime local`, `LocalExecutor` + `BatchOperator`, `msvcrt` kilidi, `antigravity-desktop-v4`, Windows Credential Manager/DPAPI, Chrome+Edge kalıcı/izole profil, MFA sonrası devam) | TESTED_DRY_RUN | `tests/operators/test_desktop_operator.py` (gerçek Windows `msvcrt` çoklu süreç + ani kapanma, gerçek DPAPI + Credential Manager, gerçek Chrome/Edge kalıcı profil ve manuel MFA devamı). Canlı Supabase'de `antigravity-desktop-v4` kaydı sahip adımı bekliyor |
 | Kaynak kalitesi ve 7 sınıflı teşhis (Lödige, SSI Schäfer, Fichtner) | LIVE_VERIFIED, yalnız DRY_RUN | 1 Ocak 2027: kurulu sistemde 31 şirketten ilan (önce 26); Fichtner ilan veriyor, SSI kısmen, Lödige 43 bağlantı listeliyor ama uyan başlık yok. `AKY_V4_FINAL_PRODUCTION_READINESS_REPORT.md` |
 | Migration 0022: operatör görünürlüğü, kapsamlı cevap bankası, `review_job`, kiraya bağlı cevap yolu | LIVE_VERIFIED, yalnız DRY_RUN | 1 Ocak 2027: [uygulama ve 26 denetim](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53117927415). Cevap yolu yalnız testte denendi (`tests/contract/test_answer_access.py`) |
+
+## Assisted applications (migration 0025)
+
+Tested locally with invented data only. Not LIVE_VERIFIED: extension against a real portal, real follow-up mail, real reply matching.

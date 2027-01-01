@@ -75,6 +75,7 @@ export default {
           ? step(api, { action: "revoke_followup", args: {}, button: "E-posta onayını kapat", question: "Başvuru sonrası e-posta kapatılsın mı?" })
           : step(api, { action: "approve_followup", args: { statement: "I APPROVE MAIL AFTER APPLICATION" }, button: "Başvuru sonrası e-postayı onayla",
             question: "Tamamladığını bildirdiğin başvurulardan sonra firmaya CV ve ön yazıyla tek e-posta gönderilsin mi? Onay bekleyenler de gönderilir. Günde en çok 5. Onay 90 gün geçerlidir." })),
+      card("Chrome eklentisi", note(h("a", { href: new URL("aky-extension.zip", document.baseURI).href }, "Eklenti ZIP dosyasını indir"))),
       card("Filtreler", h("div", { class: "fields" },
         select("source", "Kaynak", [["", "Hepsi"], ...d.sources.map((s) => [s, s])], args.source, change),
         select("country", "Ülke", [["", "Hepsi"], ...d.countries.map((c) => [c, c])], args.country, change),

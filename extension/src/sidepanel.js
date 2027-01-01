@@ -140,7 +140,7 @@ function renderBundle(bundle) {
   tags.replaceChildren(
     el("span", { class: "badge ok" }, job.status || "OPEN"),
     el("span", { class: "badge" }, backendMode || "LIVE"),
-    job.salary_target && el("span", { class: "badge" }, `Hedef: ${job.salary_target}`),
+    (job.salary_expectation || job.salary_target) && el("span", { class: "badge" }, `Hedef: ${job.salary_expectation || job.salary_target}`),
   );
   $("job-research").textContent = job.company_research?.summary
     ? `${job.company_research.sector || ""}: ${job.company_research.summary}`

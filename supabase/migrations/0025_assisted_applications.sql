@@ -33,6 +33,12 @@ create table assisted_results (
   applied_at timestamptz,
   updated_at timestamptz not null default now()
 );
+-- The contact fields a form asks for. The engine fills them from its own private settings; only the owner reads them.
+create table assisted_profile (
+  key text primary key check (key in ('full_name','first_name','last_name','email','phone')),
+  value text not null check (length(value) between 1 and 200)
+);
+alter table assisted_profile enable row level security;
 alter table assisted_drafts enable row level security;
 alter table assisted_results enable row level security;
 
@@ -224,7 +230,7 @@ begin
       into out from cv_variants v where v.job_id = n and v.passed and v.files_deleted_at is null and v.storage_keys <> '{}' order by v.version desc limit 1;
     if out is null then return '{"status":409,"body":{"error":"NOT_READY"}}'; end if;
   elsif what = 'answers' then
-    out := jsonb_build_object('salary_expectation', q.salary_expectation, 'answers',
+    out := jsonb_build_object('salary_expectation', q.salary_expectation, 'profile', (select coalesce(jsonb_object_agg(key, value), '{}') from assisted_profile), 'answers',
       (select coalesce(jsonb_object_agg(key, value), '{}') from answer_bank where key <> 'salary_expectation' and key not like 'salary%')
       || (select coalesce(jsonb_object_agg(key, value), '{}') from answer_bank_scopes where scope = 'country:' || upper(coalesce(q.country, '-')) and key not like 'salary%')
       || (select coalesce(jsonb_object_agg(key, value), '{}') from answer_bank_scopes where scope = 'role:' || upper(coalesce(q.family, '-')) and key not like 'salary%'));

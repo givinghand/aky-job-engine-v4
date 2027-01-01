@@ -31,7 +31,8 @@ def approve(conn):
 
 def test_defaults_without_approval_stay_a_simulation(conn, settings):
     s = operations.apply(conn, dataclasses.replace(settings, dry_run=False))
-    assert s.dry_run and s.submission_enabled and s.auto_scope
+    assert s.dry_run and s.auto_scope
+    assert not s.submission_enabled  # assisted mode: the owner applies, nothing is submitted on its own
     assert not (s.outreach_enabled or s.cv_delete or s.cv_archive_email)
     assert operations.status(conn)["search_areas"] == ["ISTANBUL", "TR", "EU", "UK", "ME"]
     assert operations.status(conn)["daily_limit"] == 1

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['dashboard/**', scripts/build_dashboard.py, .github/workflows/dashboard.yml]
+    paths: ['dashboard/**', 'extension/**', scripts/build_dashboard.py, .github/workflows/dashboard.yml]
 permissions:
   contents: read
 concurrency:
@@ -26,6 +26,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }} # only the project's address is taken from it
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: uv run --no-sync python scripts/build_dashboard.py "$RUNNER_TEMP/site"
+      - name: Add the Chrome extension (source code only)
+        run: python extension/package.py "$RUNNER_TEMP/site/aky-extension.zip"
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with: {path: "${{ runner.temp }}/site", retention-days: 1}
@@ -45,7 +47,7 @@ jobs:
       - name: Ask the published page
         env: {PAGE: "${{ steps.pages.outputs.page_url }}"}
         run: |
-          for f in "" js/app.js js/config.js app.css sw.js manifest.webmanifest icons/icon-192.png; do
+          for f in "" js/app.js js/config.js app.css sw.js manifest.webmanifest icons/icon-192.png aky-extension.zip; do
             curl -fsS --retry 6 --retry-all-errors --retry-delay 5 -o /dev/null -w "%{http_code} /$f\n" "$PAGE$f"
           done
           curl -fsS "$PAGE" | grep -q "connect-src https://[a-z0-9]*.supabase.co;"

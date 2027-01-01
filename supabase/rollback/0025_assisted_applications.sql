@@ -5,7 +5,7 @@ drop function assisted_jobs();
 drop function owner_operate(text, jsonb);
 alter function owner_operate_before_assisted(text, jsonb) rename to owner_operate;
 update approved_scope set revoked_at = now() where note = 'assisted-followup' and revoked_at is null;
-drop table assisted_drafts, assisted_results;
+drop table assisted_drafts, assisted_results, assisted_profile;
 drop function followup_approved();
 drop function request_run(text);
 delete from operating_settings where key = 'assisted';

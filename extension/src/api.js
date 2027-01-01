@@ -287,8 +287,9 @@ export async function getJobBundle(jobId) {
           url: await signedStorageUrl(d.bucket || "aky-private", d.path).catch(() => null),
         })),
       );
-      const cvDoc = resolved.find((d) => /cv/i.test(d.kind || d.name || "")) || resolved[0];
-      const clDoc = resolved.find((d) => /cover/i.test(d.kind || d.name || "")) || null;
+      const pdfs = resolved.filter((d) => (d.path || d.name || "").endsWith(".pdf"));
+      const cvDoc = pdfs.find((d) => d.kind === "cv_pdf") || pdfs[0] || resolved[0];
+      const clDoc = pdfs.find((d) => d.kind === "cover_letter_pdf") || null;
       documents = {
         job_id: jobId,
         cv_revision: rawDocs.cv_revision ?? job?.cv_revision ?? null,
@@ -316,7 +317,7 @@ export async function getJobBundle(jobId) {
     return {
       job,
       documents,
-      answers: { job_id: jobId, profile: {}, answers: answerEntries },
+      answers: { job_id: jobId, profile: rawAnswers?.profile || {}, answers: answerEntries },
       contacts: rawContacts?.contacts || [],
       drafts: rawDrafts?.drafts || [],
       backendMode: "AKY_ASSISTANT_V4",

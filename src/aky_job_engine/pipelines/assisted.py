@@ -21,7 +21,7 @@ from ..database import Conn, audit, one, scalar
 from ..log import error_code, log
 from ..security.crypto import decrypt, encrypt
 from ..security.policy import stopped
-from ..settings import Settings
+from ..settings import Settings, data
 from ..state.idempotency import side_effect
 from ..state.transitions import transition
 from . import outreach
@@ -59,9 +59,28 @@ def _best_contact(conn: Conn, s: Settings, app: dict[str, Any]) -> tuple[dict[st
     return found[0] if found else None
 
 
+def sync_profile(conn: Conn) -> None:
+    """Name, address and phone for the form helper. Kept in the private database, never in a log or this repository."""
+    name = str(data("writing")["mail"]["name"]).strip()
+    first, _, last = name.rpartition(" ")
+    values = {"full_name": name, "first_name": first, "last_name": last}
+    values |= {
+        "email": os.environ.get("CANDIDATE_EMAIL", "").strip(),
+        "phone": os.environ.get("CANDIDATE_PHONE", "").strip(),
+    }
+    for key, value in values.items():
+        if value:
+            conn.execute(
+                "insert into assisted_profile (key, value) values (%s,%s) on conflict (key) do update set value = excluded.value",
+                (key, value[:200]),
+            )
+    conn.commit()
+
+
 def prepare(conn: Conn, s: Settings, limit: int = PER_RUN) -> dict[str, int]:
     real = replace(s, dry_run=False)  # research of real companies; nothing is sent here
     counts = {"drafted": 0, "with_contact": 0, "failed": 0}
+    sync_profile(conn)
     for app in conn.execute(POSTINGS, (DRAFT_FROM, limit)).fetchall():
         try:
             best = _best_contact(conn, real, app)

@@ -16,7 +16,7 @@ PATTERNS = {
     "bridge token": r"\baky_(?!0{64})[0-9a-f]{64}\b",
     "app password": r"(?i)password\W{1,6}[a-z]{4} [a-z]{4} [a-z]{4} [a-z]{4}\b",
     "database password": r"postgres(ql)?://[^:/\s@]+:(?!postgres@|\[|<|PASSWORD|\$)[^@\s]{6,}@",
-    "turkish mobile": r"\+90[ .-]?5\d{2}[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}\b",
+    "turkish mobile": r"\+90(?![ .-]?555[ .-]?000[ .-]?0000\b)[ .-]?5\d{2}[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}\b",
     "private mailbox": r"\b[\w.+-]+@(gmail|hotmail|outlook|icloud|yahoo)\.com\b",
 }
 

@@ -41,7 +41,11 @@ def act(p, claims, action, args):
 @pytest.fixture
 def world(project, monkeypatch):
     s = Settings(database_url=project.url, data_key=base64.b64encode(b"k" * 32).decode())
-    monkeypatch.setattr(company_site, "look", lambda *_: company_site.Site("ornek.example", ["ik@ornek.example"], [], {"ik@ornek.example": PAGE}))
+    monkeypatch.setattr(
+        company_site,
+        "look",
+        lambda *_: company_site.Site("ornek.example", ["ik@ornek.example"], [], {"ik@ornek.example": PAGE}),
+    )
     monkeypatch.setattr(outreach, "_attachments", lambda *a: ())
     with db.connect(s) as conn:
         conn.execute("update job_scores set total_score = 92")
@@ -69,13 +73,16 @@ def test_the_extension_gets_the_job_its_documents_and_the_draft(world):
     base = f"/v4/assistant/jobs/{job}"
     assert call(p, me, "GET", base)["body"]["description"]
     assert call(p, me, "GET", base + "/documents")["body"]["documents"][0]["path"].startswith("jobs/")
-    assert "answers" in call(p, me, "GET", base + "/answers")["body"]
+    got = call(p, me, "GET", base + "/answers")["body"]
+    assert "answers" in got and got["profile"]["full_name"]
     assert call(p, me, "GET", base + "/contacts")["body"]["contacts"][0]["email"] == "ik@ornek.example"
     draft = call(p, me, "GET", base + "/drafts")["body"]["drafts"][0]
     assert draft["body"] != draft["body_after_application"]
     assert call(p, me, "POST", base + "/prepare")["body"]["state"] == "READY"
     url = ready[0]["source_url"]
-    assert call(p, me, "POST", "/v4/assistant/intake", {"url": url, "title": "Planner", "employer": "Demo"})["body"] == {"state": "KNOWN", "job_id": job}
+    assert call(p, me, "POST", "/v4/assistant/intake", {"url": url, "title": "Planner", "employer": "Demo"})[
+        "body"
+    ] == {"state": "KNOWN", "job_id": job}
     new = {"url": "https://jobs.example.com/1", "title": "Planning Lead", "employer": "Demo", "source": "linkedin"}
     assert call(p, me, "POST", "/v4/assistant/intake", new)["status"] == 202
     assert call(p, me, "POST", "/v4/assistant/intake", new)["status"] == 202
@@ -89,7 +96,13 @@ def test_one_mail_only_after_a_confirmed_application_and_the_approval(world):
     box = Box()
 
     def report(job, result, **more):
-        return call(p, me, "POST", f"/v4/assistant/jobs/{job}/application-result", {"result": result, "platform": "linkedin"} | more)
+        return call(
+            p,
+            me,
+            "POST",
+            f"/v4/assistant/jobs/{job}/application-result",
+            {"result": result, "platform": "linkedin"} | more,
+        )
 
     def run():
         out = assisted.send(conn, s, mail=box)
@@ -97,14 +110,23 @@ def test_one_mail_only_after_a_confirmed_application_and_the_approval(world):
         return out
 
     assert report(first, "RECEIPT_CONFIRMED")["status"] == 422
-    assert report(first, "SUBMITTED_UNVERIFIED")["body"] == {"application_status": "SUBMITTED_UNVERIFIED", "followup": "NONE"}
+    assert report(first, "SUBMITTED_UNVERIFIED")["body"] == {
+        "application_status": "SUBMITTED_UNVERIFIED",
+        "followup": "NONE",
+    }
     assert report(second, "SKIPPED")["body"]["application_status"] == "SKIPPED"
     assert run()["sent"] == 0 and not box.sent
-    assert report(first, "USER_CONFIRMED")["body"] == {"application_status": "APPLIED_CONFIRMED", "followup": "NEEDS_APPROVAL"}
+    assert report(first, "USER_CONFIRMED")["body"] == {
+        "application_status": "APPLIED_CONFIRMED",
+        "followup": "NEEDS_APPROVAL",
+    }
     assert run()["sent"] == 0 and not box.sent
     with pytest.raises(psycopg.errors.RaiseException, match="APPROVAL_STATEMENT_REQUIRED"):
         act(p, me, "approve_followup", {})
-    assert act(p, me, "approve_followup", {"statement": "I APPROVE MAIL AFTER APPLICATION"})["state"] == "FOLLOWUP_APPROVED"
+    assert (
+        act(p, me, "approve_followup", {"statement": "I APPROVE MAIL AFTER APPLICATION"})["state"]
+        == "FOLLOWUP_APPROVED"
+    )
     assert run()["sent"] == 1 and box.sent[0][0] == "ik@ornek.example"
     assert run()["sent"] == 0
     assert report(first, "USER_CONFIRMED")["body"]["followup"] == "SENT"

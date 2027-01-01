@@ -124,7 +124,7 @@ def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
         from .adapters.gmail import configured, mailer
 
         if os.environ.get("AKY_ASSISTED") == "true":  # only the drafts and the mail after a confirmed application
-            return {"prepare": assisted.prepare(conn, s), "send": assisted.send(conn, s, store=storage(s))}
+            return {"prepare": assisted.prepare(conn, s), "send": assisted.send(conn, s)}
         if not s.dry_run and not configured():
             return {"skipped": "GMAIL_NOT_CONFIGURED"}
         return {
@@ -174,7 +174,9 @@ def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any
     for m in ("scoring", "cv"):
         out[m] = motors.run(conn, s, m, work[m])
     out["cv_recovery"] = packs.recover(conn, s, storage(s))
-    if os.environ.get("AKY_ASSISTED") == "true" and out["cv"].get("cv_built"):  # company research and drafts follow at once
+    if os.environ.get("AKY_ASSISTED") == "true" and out["cv"].get(
+        "cv_built"
+    ):  # company research and drafts follow at once
         conn.execute("select request_run('outreach')")
         conn.commit()
     out["hand_out"] = submit.hand_out(conn, s)

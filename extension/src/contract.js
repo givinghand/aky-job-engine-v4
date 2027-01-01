@@ -72,7 +72,7 @@ export const MOCK_FIXTURES = {
         first_name: "Demo",
         last_name: "Candidate",
         email: "demo.candidate@example.invalid",
-        phone: "+90 555 000 0000",
+        phone: "+00 000 000 00 00",
         city: "Istanbul",
         country: "Türkiye",
         linkedin: "https://linkedin.com/in/demo-candidate",
