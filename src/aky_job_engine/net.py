@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import html
+import random
 import re
+import time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -26,6 +28,10 @@ def allowed_host(host: str) -> bool:
     )
 
 
+def _back_off(attempt: int) -> None:
+    time.sleep(0.5 * 2**attempt * (0.8 + random.random() * 0.4))  # noqa: S311  # nosec B311 - jitter, not a secret
+
+
 def check_url(url: str) -> str:
     parts = urlsplit(url)
     if parts.scheme != "https" or not allowed_host(parts.hostname or "") or parts.port or parts.username:
@@ -43,8 +49,10 @@ def fetch(url: str, params: dict[str, Any] | None = None, client: httpx.Client |
             except httpx.TransportError as exc:
                 if attempt == 2:
                     raise SourceError("NETWORK_ERROR") from exc
+                _back_off(attempt)
                 continue
             if r.status_code >= 500 and attempt < 2:
+                _back_off(attempt)
                 continue
             break
         if r.status_code != 200:

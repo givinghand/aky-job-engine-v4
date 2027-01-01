@@ -105,7 +105,10 @@ def test_documented_lists():
         "jobs": [{"shortcode": "A1", "title": "Planner", "url": "https://apply.workable.com/j/A1", "city": "Istanbul"}]
     }
     assert (
-        workable.run(SRC, client({"https://www.workable.com/api/accounts/demo": body})).postings[0].external_id == "A1"
+        workable.run(SRC, client({"https://apply.workable.com/api/v1/widget/accounts/demo": body}))
+        .postings[0]
+        .external_id
+        == "A1"
     )
     rss = """<rss xmlns:tt="t"><channel><item><title>Planner</title><link>https://jobs.demo.example/jobs/1</link>
       <guid>g1</guid><tt:locations><tt:location><tt:city>Istanbul</tt:city></tt:location></tt:locations></item></channel></rss>"""

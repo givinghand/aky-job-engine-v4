@@ -104,7 +104,9 @@ def test_todoist_creates_and_finds_across_pages(monkeypatch):
     t = Todoist(Settings(todoist_token="t"), web(api))
     assert t.create("k1", "T", "D", 1) == "9" and sent["priority"] == 4 and "due_string" not in sent
     assert t.find("k1") == "7" and t.find("nope") is None
-    assert not {"update", "close", "delete", "complete"} & set(dir(t))
+    assert not {"delete", "reschedule"} & set(
+        dir(t)
+    )  # update and close exist for platform tasks only (pipelines/manual.py)
 
 
 def test_storage_is_private(tmp_path):

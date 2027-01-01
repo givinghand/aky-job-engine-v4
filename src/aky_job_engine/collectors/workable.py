@@ -1,4 +1,5 @@
-"""Workable's public account endpoint, the one Workable documents for building a company's own careers page."""
+"""Workable's public account endpoint for building a company's own careers page. The documented address
+answers with a redirect to this one, and redirects are not followed, so it is asked directly."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from .base import collect, when
 
 
 def run(src: dict[str, Any], client: httpx.Client | None = None) -> Batch:
-    url = f"https://www.workable.com/api/accounts/{quote(src['token'])}"
+    url = f"https://apply.workable.com/api/v1/widget/accounts/{quote(src['token'])}"
     body = fetch(url, {"details": "true"}, client).json()
 
     def build(j: dict[str, Any]) -> Posting:

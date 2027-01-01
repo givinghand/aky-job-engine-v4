@@ -76,7 +76,18 @@ def tracked(conn: db.Conn, name: str, s: Settings) -> Iterator[dict[str, Any]]:
 def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     """What each motor does in one run. The browser motor works in Antigravity and asks the bridge, so it is not here."""
     from .adapters.storage import storage
-    from .pipelines import career_watch, classify, cleanup, discover, fulltext, intake, outreach, report, submit, tailor
+    from .pipelines import (
+        classify,
+        cleanup,
+        discover,
+        fulltext,
+        intake,
+        outreach,
+        report,
+        source_import,
+        submit,
+        tailor,
+    )
 
     def collect(boards: bool, most: int) -> dict[str, Any]:
         out: dict[str, Any] = discover.run(
@@ -119,7 +130,8 @@ def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
 
     return {
         "discovery": lambda n: collect(False, getattr(a, "max_items", None) or n),
-        "career_pages": lambda n: {"boards": collect(True, getattr(a, "max_items", None) or 800), "pages": career_watch.run(conn, n)},
+        # The research of the sources of the target companies is done outside; its verified file is read here.
+        "career_pages": lambda _: {"pages": source_import.run(conn, storage(s)), "boards": collect(True, getattr(a, "max_items", None) or 800)},
         "scoring": lambda _: {"intake": intake.drain(conn), "fulltext": fulltext.run(conn), "score": classify.run(conn)},
         "cv": make_cvs,
         "api_submission": lambda n: submit.submit_ready(conn, s, limit=n),
@@ -142,13 +154,14 @@ def _discover(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, An
 def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import Gmail, configured
     from .adapters.storage import storage
-    from .pipelines import channels, digest, manual, reconcile, submit
+    from .pipelines import channels, digest, manual, packs, reconcile, submit
     from .state import motors
 
     work = _work(conn, s, a)
     out: dict[str, Any] = {"reconcile": reconcile.run(conn, s), "answers": channels.sync_answers(conn)}
     for m in ("scoring", "cv"):
         out[m] = motors.run(conn, s, m, work[m])
+    out["cv_recovery"] = packs.recover(conn, s, storage(s))
     out["hand_out"] = submit.hand_out(conn, s)
     out["api_submission"] = motors.run(conn, s, "api_submission", work["api_submission"])
     if configured():
@@ -261,12 +274,37 @@ def _survey(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]
     }
 
 
+def _source_import(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.storage import storage
+    from .pipelines import registry, source_import
+
+    registry.load(conn)
+    return source_import.run(conn, storage(s))
+
+
+def _source_key(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.storage import storage
+    from .pipelines import source_delivery
+
+    return {"public_key": source_delivery.new_key(storage(s))}
+
+
+def _source_upload(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.storage import storage
+    from .pipelines import source_delivery
+
+    n = source_delivery.receive(storage(s), Path(a.path).read_text(encoding="utf-8"))
+    return {"stored_companies": n} | _source_import(conn, s, a)
+
+
 def _source_report(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .pipelines import report
 
     rows, totals = report.target_sources(conn)
     for row in rows:  # register number, codes and counts only
         print("company " + json.dumps(row), file=sys.stderr)
+    for row in report.register_sources(conn):
+        print("source " + json.dumps(row), file=sys.stderr)
     return totals
 
 
@@ -428,6 +466,8 @@ def _bridge_test(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str,
     names = [name for name, state in find(s.supabase_url).items() if state == "READY"]
     if not names:
         raise RuntimeError("NO_BRIDGE_ANSWERS")
+    if a.command == "bridge-chain-test":
+        return {"function": names[0]} | bridge_test.run_chain(conn, address(s.supabase_url, names[0]), s)
     test = {"bridge-auth-test": bridge_test.run_auth, "bridge-batch-test": bridge_test.run_batch}.get(
         a.command, bridge_test.run
     )
@@ -608,6 +648,9 @@ def parser() -> argparse.ArgumentParser:
     cmd("init-storage", _init_storage)
     cmd("alert-shapes", _alert_shapes)
     cmd("source-report", _source_report)
+    cmd("source-import", _source_import)
+    cmd("source-key", _source_key)
+    cmd("source-upload", _source_upload).add_argument("path")
     cmd("survey", _survey).add_argument("--limit", type=int, default=0)
     c = cmd("export-files", _files)
     c.add_argument("--out", required=True)
@@ -647,6 +690,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("bridge-test", _bridge_test)
     cmd("bridge-auth-test", _bridge_test)
     cmd("bridge-batch-test", _bridge_test)
+    cmd("bridge-chain-test", _bridge_test)
     cmd("counters", _counters)
     c = cmd("dashboard", _dashboard)
     c.add_argument("action", choices=["invite", "revoke", "check"])

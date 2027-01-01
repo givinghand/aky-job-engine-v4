@@ -53,6 +53,10 @@ def drain(conn: Conn) -> dict[str, int]:
         try:
             source, ext, link = place(safe_link(r["url"]))
             text = to_text(r["full_text"])
+            # Requirements handed in apart from the description still belong to the posting the CV is tailored to.
+            extra = to_text(str(r["details"].get("requirements") or ""))
+            if len(text) >= FULL_TEXT and extra and extra not in text:
+                text = f"{text}\nRequirements:\n{extra}"
             p = Posting(
                 source, ext, to_text(r["employer"]), to_text(r["title"]), link, link, to_text(r["location"]), text
             )

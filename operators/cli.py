@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from operators.core import platform
 from operators.core.auth import AuthRegistry
 from operators.core.batch import BatchOperator
 from operators.core.bridge_client import BridgeError, OperatorBridgeClient
@@ -62,7 +63,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="GET /v3/status — queue and lease counts only")
 
     intake = sub.add_parser("intake", help="POST /v3/intake — submit a user-observed posting")
-    intake.add_argument("--source", required=True, choices=["linkedin", "kariyer.net", "company_site", "other"])
+    intake.add_argument("--source", required=True, choices=platform.SOURCES)
     intake.add_argument("--url", required=True)
     intake.add_argument("--title", required=True)
     intake.add_argument("--employer", required=True)
@@ -130,6 +131,25 @@ def _build_parser() -> argparse.ArgumentParser:
     go.add_argument("--max-jobs", type=int, default=10, help="jobs per batch, 1 to 50")
     go.add_argument("--max-minutes", type=float, default=25.0, help="stops in good order after this time")
     go.add_argument("--driver", choices=["auto", "browser", "form"], default="auto")
+    run = sub.add_parser(
+        "run", help="The whole operation: intake, documents, delivery, then the permitted applications"
+    )
+    run.add_argument("--postings", default="~/aky-postings", help="folder of posting files (*.json)")
+    run.add_argument("--out", default="~/aky-packages", help="where the documents go; outside the repository")
+    run.add_argument("--wait-minutes", type=float, default=15.0, help="how long to wait for the engine")
+    run.add_argument("--max-jobs", type=int, default=10)
+    run.add_argument("--max-minutes", type=float, default=25.0)
+    run.add_argument("--driver", choices=["auto", "browser", "form"], default="auto")
+
+    many = sub.add_parser("intake-batch", help="POST /v3/intake/batch — the postings of a file or folder")
+    many.add_argument("--postings", required=True)
+    ask = sub.add_parser("request-docs", help="POST /v3/documents/request")
+    ask.add_argument("--job-id", type=int, action="append", required=True)
+    sub.add_parser("flow", help="GET /v3/flow — state of every handed-in posting")
+    get = sub.add_parser("deliver", help="Download and verify the documents of ready jobs")
+    get.add_argument("--job-id", type=int, action="append", required=True)
+    get.add_argument("--out", default="~/aky-packages")
+
     rehearsal = sub.add_parser("rehearsal", help="Ten invented applications on this machine; no bridge, no secret")
     rehearsal.add_argument("--driver", choices=["auto", "browser", "form"], default="auto")
 
@@ -225,10 +245,38 @@ def _go(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     return out, EXIT[report.state]
 
 
+def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """Motor B in one command. Safe to repeat: postings and documents are matched, nothing is applied twice."""
+    cfg = _config_from_args(args)
+    if cfg.mode is not OperatorMode.DRY_RUN:
+        raise ValueError("Batches work in DRY_RUN only")
+    out: dict[str, Any] = {"mode": cfg.mode.value}
+    with OperatorBridgeClient(cfg) as bridge:
+        bridge.doctor(enforce_mode_match=True)
+        folder = Path(args.postings).expanduser()
+        out["intake"] = platform.intake(bridge, folder) if folder.exists() else {"accepted": 0, "refused": []}
+        out["documents"] = platform.collect(bridge, Path(args.out), args.wait_minutes)
+    applied, code = _go(args)
+    out["applications"] = applied
+    out["state"], out["code"] = applied["state"], applied["code"]
+    if code == 0 and out["documents"]["pending"]:
+        out["state"], out["code"], code = "PAUSED", "ENGINE_STILL_WORKING", EXIT["PAUSED"]
+    out["next"] = NEXT[out["state"]]
+    return out, code
+
+
 def _dispatch_bridge(args: argparse.Namespace) -> dict[str, Any]:
     cfg = _config_from_args(args)
     with OperatorBridgeClient(cfg) as bridge:
         cmd = args.command
+        if cmd == "intake-batch":
+            return platform.intake(bridge, Path(args.postings).expanduser())
+        if cmd == "request-docs":
+            return bridge.request_documents(args.job_id)
+        if cmd == "flow":
+            return {"items": bridge.flow()}
+        if cmd == "deliver":
+            return platform.deliver(bridge, args.job_id, Path(args.out))
         if cmd == "doctor":
             return bridge.doctor(enforce_mode_match=True)
         if cmd == "queue":
@@ -316,6 +364,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "go":
             out, code = _go(args)
+        elif args.command == "run":
+            out, code = _run(args)
         elif args.command == "rehearsal":
             out = rehearse(args.driver)
             code = 0 if out["result"] == "PASS" else 1

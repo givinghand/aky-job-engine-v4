@@ -56,3 +56,17 @@ Operatör yalnız onaylı cevapların adlarını bilir, metinlerini görmez. Zor
 ## CV temizleme
 
 Kurallar, süreler ve işlemler [CV_LIFECYCLE.md](CV_LIFECYCLE.md) içindedir. DRY_RUN açıkken hiçbir dosya silinmez.
+
+## İki keşif kanalı
+
+| Kanal | Kim | Ne yapar |
+|---|---|---|
+| **Motor A: şirket siteleri** | GitHub Actions, Python | 91 hedef şirketin kendi portalları ([kaynak dosyası](SOURCE_IMPORT.md)), puanlama, V18 CV ve ön yazı, izinli başvuru, sonuç takibi. Web araştırması yapmaz |
+| **Motor B: platform ajanı** | Antigravity (`/aky-batch`) | İzinli yoldan ilan toplar, Bridge'e toplu verir, belge ister, paketleri teslim alır, izinli portallarda işlem yapar. CV üretmez |
+| Tamamlayıcı | `inbox`, `discovery` | Gelen e-postalar (makbuz, firma yanıtı, mülakat, varsa ilan uyarısı), toplayıcı kaynaklar, elle eklenen ilan. İş alarmı kurmak zorunlu değildir |
+
+LinkedIn, Kariyer.net, Indeed ve Glassdoor otomatik okunmaz ve bu sitelerde otomatik başvuru yapılmaz. Bu ilanlarda sahibin verdiği içerikle CV hazırlanır, başvuruyu sahibi yapar.
+
+İlanın durumu ayrı bir yerde tutulmaz, `GET /v3/flow` mevcut kayıtlardan okur: `DISCOVERED` → `JD_READY` → `SCORED` → `CV_REQUESTED` → `CV_GENERATING` → `PACKAGE_READY` → `APPLICATION_READY` → `APPLIED_CONFIRMED` veya `MANUAL_HANDOFF`. Ayrıca `SUBMITTED_UNVERIFIED` ve `CLOSED`.
+
+Ajan ilan verince köprü *Process* koşusunu hemen ister (`request_run`, yeni zamanlayıcı değildir, yalnız Supabase zamanlayıcısı açıkken).

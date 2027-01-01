@@ -51,7 +51,9 @@ Google uygulama şifresi kullanılır. Süresi dolmaz, yalnız Google hesabını
 
 Bu şifre posta kutusunun tamamına erişebilir. Motor yalnız ilan uyarılarını, canlıya geçilince yanıtları okur ve klasörleri salt okunur açar. İptal etmek için aynı sayfada şifreyi silin.
 
-## 5. İlan uyarıları
+## 5. İlan uyarıları (isteğe bağlı)
+
+İki keşif kanalı e-posta uyarısı olmadan da çalışır ([docs/MOTORS.md](docs/MOTORS.md)). Uyarılar yalnız ek bir kaynaktır.
 
 Motor LinkedIn ve kariyer.net sayfalarını açmaz. İlan uyarısı e-postalarını okur, uygun ilanlar için CV hazırlayıp size tek e-postada gönderir (kapatmak için `APPLY_DIGEST_ENABLED` = `false`). İki sitede kendi aramalarınıza e-posta uyarısı kurun. Uyarılar 4. adımdaki Gmail adresine gelmeli.
 

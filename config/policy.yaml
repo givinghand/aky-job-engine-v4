@@ -26,3 +26,6 @@ portal_support:          # API_SUPPORTED | ASSISTED_BROWSER | MANUAL_ONLY | UNSU
   manual:     {class: MANUAL_ONLY, why: "Added by hand; apply on the page it came from."}
   inbox:      {class: MANUAL_ONLY, why: "Link from an alert e-mail, provider unknown until resolved."}
   linkedin:   {class: UNSUPPORTED, why: "Automation is against its user agreement."}
+
+# Times of day (Europe/Istanbul) at which a platform task of Todoist falls due. Change them to fit your calendar.
+intervention_hours: ["12:30", "19:00"]

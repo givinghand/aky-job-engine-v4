@@ -2,6 +2,8 @@
 
 Bulut motoru ile bilgisayarınızdaki ajan arasındaki tek yol. Alanlar: [bridge.openapi.yaml](bridge.openapi.yaml). Karar: [ADR 1](adr/0001-shared-bridge.md).
 
+Kanal bazlı başvuru kaydı, platform sağlığı ve gönderim öncesi denetim yolları: [CHANNELS.md](CHANNELS.md).
+
 ## Bir işin yolu
 
 1. `GET /v3/queue`: işi olan ilanlar. `NEEDS_JD` metni, `READY_TO_APPLY` başvuruyu bekler.
