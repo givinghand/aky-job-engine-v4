@@ -647,6 +647,153 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Handoff'
+  /v3/intake/batch:
+    post:
+      summary: Up to 20 full postings of the platform agent; asks for an engine run
+      x-scope: intake
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '202':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntakeBatchAccepted'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntakeBatch'
+  /v3/documents/request:
+    post:
+      summary: Ask the V18 engine for the packages of up to 50 jobs
+      x-scope: pack
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentsAsked'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentsRequest'
+  /v3/documents/{id}:
+    get:
+      summary: Signed five-minute links and SHA-256 of a ready package; takes no lease
+      x-scope: pack
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: mode
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [DRY_RUN, LIVE]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Documents'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  /v3/flow:
+    get:
+      summary: Where each posting this operator handed in stands
+      x-scope: read
+      parameters:
+      - name: mode
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [DRY_RUN, LIVE]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flow'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
 components:
   securitySchemes:
     token:
@@ -860,6 +1007,8 @@ components:
           enum:
           - linkedin
           - kariyer.net
+          - glassdoor
+          - indeed
           - company_site
           - other
         url:
@@ -880,6 +1029,141 @@ components:
         observed_at:
           type: string
           format: date-time
+    IntakeBatch:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - items
+      properties:
+        mode: {type: string, enum: [DRY_RUN, LIVE]}
+        schema_version: {type: string, enum: ['3.0']}
+        items: {type: array, minItems: 1, maxItems: 20, items: {$ref: '#/components/schemas/IntakeItem'}}
+    IntakeItem:
+      type: object
+      additionalProperties: false
+      required:
+      - source
+      - external_id
+      - employer
+      - title
+      - location
+      - url
+      - full_text
+      - requirements
+      - language
+      - assessment
+      - application_channel
+      - observed_at
+      properties:
+        source: {type: string}
+        external_id: {type: string}
+        employer: {type: string}
+        title: {type: string}
+        location: {type: string}
+        url: {type: string}
+        full_text: {type: string}
+        requirements: {type: string}
+        language: {type: string}
+        assessment: {type: string}
+        application_channel: {type: string}
+        observed_at: {type: string}
+        requisition_id: {type: string}
+    IntakeBatchAccepted:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - run
+      properties:
+        items: {type: array, items: {type: object}}
+        run: {type: string}
+    DocumentsRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - mode
+      - schema_version
+      - job_ids
+      properties:
+        mode: {type: string, enum: [DRY_RUN, LIVE]}
+        schema_version: {type: string, enum: ['3.0']}
+        job_ids: {type: array, minItems: 1, maxItems: 50, items: {type: integer}}
+    DocumentsAsked:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - run
+      properties:
+        items: {type: array, items: {type: object}}
+        run: {type: string}
+    Documents:
+      type: object
+      additionalProperties: false
+      required:
+      - job_id
+      - revision
+      - cv_version
+      - master
+      - content_hash
+      - apply_url
+      - state
+      - channel
+      - files
+      - expires_at
+      properties:
+        job_id: {type: integer}
+        revision: {type: integer}
+        cv_version: {type: integer}
+        master: {type: string}
+        content_hash: {type: string}
+        apply_url: {type: string}
+        state: {type: string}
+        channel: {type: [string, 'null']}
+        files: {type: array, items: {type: object}}
+        expires_at: {type: string}
+    Flow:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/FlowItem'}}
+    FlowItem:
+      type: object
+      additionalProperties: false
+      required:
+      - intake_id
+      - job_id
+      - external_id
+      - source
+      - company
+      - title
+      - url
+      - error
+      - state
+      - decision
+      - revision
+      - package_ready
+      - channel
+      - channel_reason
+      properties:
+        intake_id: {type: integer}
+        job_id: {type: [integer, 'null']}
+        external_id: {type: [string, 'null']}
+        source: {type: string}
+        company: {type: string}
+        title: {type: string}
+        url: {type: string}
+        error: {type: [string, 'null']}
+        state: {type: string}
+        decision: {type: [string, 'null']}
+        revision: {type: [integer, 'null']}
+        package_ready: {type: boolean}
+        channel: {type: [string, 'null']}
+        channel_reason: {type: [string, 'null']}
     IntakeAccepted:
       type: object
       additionalProperties: false
@@ -893,6 +1177,8 @@ components:
           type: string
           enum:
           - ACCEPTED
+        run:
+          type: string
     Claim:
       type: object
       additionalProperties: false
