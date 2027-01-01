@@ -35,8 +35,18 @@ export default {
   load: (api) => api.view("cvs"),
   render({ data: d }, _args, api) {
     const t = d.totals, used = d.storage.reduce((n, s) => n + s.bytes, 0);
+    const lastCleanup = d.cleanups[0];
+    const deleting = lastCleanup?.mode === "DELETE" && lastCleanup?.dry_run === false;
+    const bannerTitle = deleting
+      ? "CV silme onayı açık (LIVE + CV_CLEANUP_DELETE)"
+      : lastCleanup?.dry_run === false
+        ? "LIVE kip, ancak CV_CLEANUP_DELETE kapalı: hiçbir dosya silinmez"
+        : "DRY_RUN açık: hiçbir dosya silinmez";
+    const bannerText = deleting
+      ? "Süresi dolan ve arşivlenmiş paketlerin dosyaları silinebilir. Ana V18 CV ve profil korunur."
+      : "Süresi dolan paketler yalnız sayılır. Gerçek silme için CV_CLEANUP_DELETE ayrıca açılmalıdır.";
     return [
-      h("section", { class: "mode dry" }, h("div", {}, h("strong", {}, d.cleanups[0]?.dry_run === false ? "Silme açık" : "DRY_RUN açık: hiçbir dosya silinmez"), h("p", {}, d.cleanups[0]?.dry_run === false ? "Süresi dolan paketlerin dosyaları silinir." : "Süresi dolan paketler yalnız sayılır."))),
+      h("section", { class: `mode ${deleting ? "live" : "dry"}` }, h("div", {}, h("strong", {}, bannerTitle), h("p", {}, bannerText))),
       card("Paketler", h("div", { class: "tiles" }, [["Üretilen", t.packs_made], ["Dosyası saklanan", t.packs_stored], ["Korunan", t.packs_protected], ["Süresi dolan", t.packs_due], ["Dosyası silinen", t.packs_deleted], ["Arşivlenen", t.packs_archived]].map(([n, v]) => h("div", { class: "tile" }, h("span", {}, n), h("b", {}, num(v)))))),
       h("div", { class: "two" },
         card("Depolama", d.storage.length ? [rows(d.storage.map((s) => ({ name: `${label(s.area)} (${num(s.files)})`, value: s.bytes })), size), note(`Toplam ${size(used)}. 1 GB ücretsiz sınıra göre doluluk %${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format((used / LIMIT) * 100)}. Ölçüm: `, when(d.storage[0].measured_at))] : empty("Henüz ölçüm yok.")),

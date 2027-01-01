@@ -256,8 +256,14 @@ def register_sources(conn: Conn) -> list[dict[str, Any]]:
     """What the last scan of each source of the register gave. Their ids hold register numbers only, so an empty list,
     a list without a fitting title and a failed scan can be told apart in a public log. Sources of the yaml carry names
     and stay out."""
+    from .sources import classify_source_outcome
+
+    def outcome(r: dict[str, Any]) -> str:
+        access = ("OK" if r["listed"] else "NO_JOBS") if r["health"] == "OK" else "UNREAD"
+        return classify_source_outcome(access, r["code"] or "")
+
     return [
-        dict(r)
+        dict(r) | {"outcome": outcome(r)}
         for r in conn.execute(
             """select s.id, s.health, s.last_error_code as code, s.listed, s.opened, s.unparsed, count(j.id) as jobs
                from sources s left join job_postings j on j.source_id = s.id

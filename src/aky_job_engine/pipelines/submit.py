@@ -28,16 +28,60 @@ class EmailPortal:
     def __init__(self, app: dict[str, Any], to: str, key: str, mail: Mail, store: Storage) -> None:
         self.app, self.to, self.key, self.mail, self.store = app, to, key, mail, store
 
-    def submit(self, application_id: int, files: dict[str, str]) -> str:
+    def compose_message(self, files: dict[str, str]) -> dict[str, Any]:
+        """Build the tailored email payload and verify V18 attachments without sending anything."""
+        import hashlib
+
         app, title = self.app, compose.target_title(self.app["title"])
         family = app["role_family"] or "PROJECT_CONTROLS_PMO"
         lines = compose.letter(app["company"], title, family, extract(app["title"], app["description"] or ""))
-        attached = tuple(
-            (files[k].rsplit("/", 1)[-1], self.store.get(files[k]), "application/pdf")
-            for k in ("cv_pdf", "cover_letter_pdf")
-        )
+        attached: list[tuple[str, bytes, str]] = []
+        attachments_meta: list[dict[str, Any]] = []
+        for kind in ("cv_pdf", "cover_letter_pdf"):
+            raw = self.store.get(files[kind])
+            name = files[kind].rsplit("/", 1)[-1]
+            attached.append((name, raw, "application/pdf"))
+            attachments_meta.append(
+                {
+                    "kind": kind,
+                    "filename": name,
+                    "size_bytes": len(raw),
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                }
+            )
         subject = " ".join(data("writing")["mail"]["subject_en"].format(title=title).split())
-        return self.mail.send(self.to, subject, "\n\n".join(x.text for x in lines), self.key, files=attached)
+        body = "\n\n".join(x.text for x in lines)
+        return {
+            "subject": subject,
+            "body": body,
+            "attached": tuple(attached),
+            "attachments": attachments_meta,
+            "company": app["company"],
+            "title": title,
+        }
+
+    def preview(self, application_id: int, files: dict[str, str]) -> dict[str, Any]:
+        """DRY_RUN preview of an official job-application email. Never sends any real email."""
+        msg = self.compose_message(files)
+        local_part, _, domain = self.to.partition("@")
+        masked = f"{local_part[:2]}***@{domain}" if domain else "***"
+        return {
+            "mode": "DRY_RUN_PREVIEW",
+            "application_id": application_id,
+            "idempotency_key": self.key,
+            "recipient_domain": domain.lower(),
+            "recipient_masked": masked,
+            "company": msg["company"],
+            "title": msg["title"],
+            "subject": msg["subject"],
+            "body_length": len(msg["body"]),
+            "attachments": msg["attachments"],
+            "real_email_sent": False,
+        }
+
+    def submit(self, application_id: int, files: dict[str, str]) -> str:
+        msg = self.compose_message(files)
+        return self.mail.send(self.to, msg["subject"], msg["body"], self.key, files=msg["attached"])
 
 
 def route(app: dict[str, Any]) -> str:
@@ -45,7 +89,7 @@ def route(app: dict[str, Any]) -> str:
 
 
 def missing_answers(app: dict[str, Any], owner: frozenset[str] = frozenset()) -> list[str]:
-    """`owner` names the answers that the owner gave on the panel; they are in the central bank."""
+    """`owner` names the answers that the central bank or the profile has for this job's country."""
     bank = data("approved_answer_bank")
     needed = (
         ["work_authorization_outside_turkiye", "visa_sponsorship_needed"]
@@ -62,7 +106,9 @@ def run(conn: Conn, s: Settings, portal: Portal | None = None) -> dict[str, int]
 def hand_out(conn: Conn, s: Settings) -> dict[str, int]:
     """Decides for every finished CV which way its application goes. Sends nothing, so it also runs with the API motor off."""
     counts = {"manual_only": 0, "waiting_answer": 0}
-    answered = frozenset(r["key"] for r in conn.execute("select key from answer_bank").fetchall())
+    lookups = {
+        k: channels.answer_lookup(conn, k) for k in ("work_authorization_outside_turkiye", "visa_sponsorship_needed")
+    }
     for app in conn.execute(
         (
             SELECT
@@ -72,7 +118,8 @@ def hand_out(conn: Conn, s: Settings) -> dict[str, int]:
     ).fetchall():
         if scalar(conn, "select state from applications where id = %s for update", (app["id"],)) != app["state"]:
             continue  # another runner was faster
-        gaps = missing_answers(app, answered)
+        known = frozenset(k for k, find in lookups.items() if find(app["country"]) is not None)
+        gaps = missing_answers(app, known)
         if gaps:
             # One question for all postings, not one task per posting.
             manual.add(

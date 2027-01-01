@@ -1,19 +1,29 @@
-"""Fills an application form in a real browser (Playwright with the machine's Chrome).
+"""Fills an application form in a real browser (Playwright with Chrome or Microsoft Edge).
 
 In DRY_RUN the form is the synthetic portal on this machine and nothing else: the page of the employer is not opened,
 every request to another host is cut, and names and answers are placeholders. Only the documents are the real ones, and
 they stay in memory. There is no LIVE driver: that is a later step with its own approval.
+
+Supports two context modes:
+- Isolated (default): fresh ephemeral browser context per job with zero cookie carryover.
+- Persistent local profile (Desktop only): dedicated user-data-dir stored strictly outside the repository,
+  OneDrive, and the user's personal Chrome/Edge profile, allowing local session continuity and explicit
+  user-authorized manual login / MFA continuation without ever bypassing security controls.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import suppress
+from pathlib import Path
 from types import TracebackType
 from typing import Any
 from urllib.parse import urlsplit
 
 from .answers import Question, plan
+from .auth import AuthStatus, SecurityGateKind, detect_security_gate
 from .config import OperatorMode
+from .paths import ensure_safe_local_dir
 from .pdf_upload import accepts_pdf_format
 from .security import (
     detect_assessment_or_video,
@@ -25,6 +35,7 @@ from .workflow import PortalSubmissionRequest, PortalSubmissionResponse
 
 LOOPBACK = {"127.0.0.1", "localhost"}
 CONTACT = {"candidate_name": "Synthetic Example Candidate", "candidate_email": "synthetic-test@example.invalid"}
+SUPPORTED_BROWSER_CHANNELS = ("auto", "chrome", "edge", "msedge")
 
 
 class BrowserUnavailable(RuntimeError):
@@ -32,28 +43,96 @@ class BrowserUnavailable(RuntimeError):
 
 
 class BrowserPortalSubmitter:
-    def __init__(self, base_url: str, *, timeout_ms: int = 15_000) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout_ms: int = 15_000,
+        browser_channel: str = "auto",
+        profile_dir: Path | None = None,
+        headless: bool = True,
+        on_manual_auth: Callable[[str, str, Any], bool] | None = None,
+    ) -> None:
         if urlsplit(base_url).hostname not in LOOPBACK:
             raise ValueError("The DRY_RUN browser opens only the synthetic portal on this machine")
-        self.base_url, self.timeout_ms = base_url.rstrip("/"), timeout_ms
+        channel = browser_channel.strip().lower()
+        if channel not in SUPPORTED_BROWSER_CHANNELS:
+            raise ValueError(f"Unsupported browser_channel: {browser_channel!r}")
+        self.base_url = base_url.rstrip("/")
+        self.timeout_ms = timeout_ms
+        self.browser_channel = "msedge" if channel == "edge" else channel
+        self.profile_dir = (
+            ensure_safe_local_dir(profile_dir, purpose="desktop browser profile") if profile_dir is not None else None
+        )
+        self.headless = headless
+        self.on_manual_auth = on_manual_auth
+        self.launched_channel: str = ""
         self._play: Any = None
         self._browser: Any = None
+        self._persistent_context: Any = None
+
+    def _launch_attempts(self) -> tuple[tuple[str, dict[str, Any]], ...]:
+        if self.browser_channel == "chrome":
+            return (
+                ("chrome", {"channel": "chrome", "headless": self.headless}),
+                (
+                    "chrome",
+                    {
+                        "channel": "chrome",
+                        "headless": self.headless,
+                        "args": ["--no-sandbox", "--disable-dev-shm-usage"],
+                    },
+                ),
+            )
+        if self.browser_channel == "msedge":
+            return (
+                ("msedge", {"channel": "msedge", "headless": self.headless}),
+                (
+                    "msedge",
+                    {
+                        "channel": "msedge",
+                        "headless": self.headless,
+                        "args": ["--no-sandbox", "--disable-dev-shm-usage"],
+                    },
+                ),
+            )
+        return (
+            ("chromium", {"headless": self.headless}),
+            ("chrome", {"channel": "chrome", "headless": self.headless}),
+            (
+                "chrome",
+                {"channel": "chrome", "headless": self.headless, "args": ["--no-sandbox", "--disable-dev-shm-usage"]},
+            ),
+            ("msedge", {"channel": "msedge", "headless": self.headless}),
+        )
 
     def _launch_browser(self) -> Any:
         from playwright.sync_api import Error  # type: ignore[import-not-found]
 
-        attempts: tuple[dict[str, Any], ...] = (
-            {"headless": True},
-            {"channel": "chrome", "headless": True},
-            {"channel": "chrome", "headless": True, "args": ["--no-sandbox", "--disable-dev-shm-usage"]},
-        )
-        for kwargs in attempts:
+        for label, kwargs in self._launch_attempts():
             with suppress(Error):
-                return self._play.chromium.launch(**kwargs)
+                browser = self._play.chromium.launch(**kwargs)
+                self.launched_channel = label
+                return browser
+        raise BrowserUnavailable("NO_BROWSER")
+
+    def _launch_persistent_context(self) -> Any:
+        from playwright.sync_api import Error  # type: ignore[import-not-found]
+
+        assert self.profile_dir is not None  # noqa: S101
+        for label, kwargs in self._launch_attempts():
+            with suppress(Error):
+                ctx = self._play.chromium.launch_persistent_context(str(self.profile_dir), **kwargs)
+                ctx.set_default_timeout(self.timeout_ms)
+                ctx.route(
+                    "**/*", lambda r: r.continue_() if urlsplit(r.request.url).hostname in LOOPBACK else r.abort()
+                )
+                self.launched_channel = label
+                return ctx
         raise BrowserUnavailable("NO_BROWSER")
 
     def _ensure_browser(self) -> Any:
-        """Recover automatically if the headless browser process crashed or closed between jobs."""
+        """Recover automatically if the browser process crashed or closed between jobs."""
         if self._browser is not None:
             connected = getattr(self._browser, "is_connected", None)
             if not callable(connected) or connected():
@@ -66,6 +145,23 @@ class BrowserPortalSubmitter:
         self._browser = self._launch_browser()
         return self._browser
 
+    def _ensure_persistent_context(self) -> Any:
+        """Recover automatically if a persistent local browser context crashed between jobs."""
+        if self._persistent_context is not None:
+            browser = getattr(self._persistent_context, "browser", None)
+            connected = getattr(browser, "is_connected", None) if browser is not None else None
+            if not callable(connected) or connected():
+                with suppress(Exception):
+                    _ = self._persistent_context.pages
+                    return self._persistent_context
+            with suppress(Exception):
+                self._persistent_context.close()
+            self._persistent_context = None
+        if self._play is None:
+            raise BrowserUnavailable("BROWSER_NOT_STARTED")
+        self._persistent_context = self._launch_persistent_context()
+        return self._persistent_context
+
     def __enter__(self) -> BrowserPortalSubmitter:
         try:
             from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
@@ -73,7 +169,10 @@ class BrowserPortalSubmitter:
             raise BrowserUnavailable("PLAYWRIGHT_MISSING") from exc
         self._play = sync_playwright().start()
         try:
-            self._browser = self._launch_browser()
+            if self.profile_dir is not None:
+                self._persistent_context = self._launch_persistent_context()
+            else:
+                self._browser = self._launch_browser()
         except Exception:
             self._play.stop()
             self._play = None
@@ -81,6 +180,10 @@ class BrowserPortalSubmitter:
         return self
 
     def __exit__(self, _t: type[BaseException] | None, _e: BaseException | None, _tb: TracebackType | None) -> None:
+        if self._persistent_context is not None:
+            with suppress(Exception):
+                self._persistent_context.close()
+            self._persistent_context = None
         if self._browser is not None:
             with suppress(Exception):
                 self._browser.close()
@@ -93,6 +196,15 @@ class BrowserPortalSubmitter:
     def submit(self, request: PortalSubmissionRequest) -> PortalSubmissionResponse:
         if request.mode is not OperatorMode.DRY_RUN:
             raise RuntimeError("The browser driver works in DRY_RUN only")
+        if self.profile_dir is not None:
+            context = self._ensure_persistent_context()
+            page = context.new_page()
+            try:
+                return self._fill(page, request)
+            finally:
+                with suppress(Exception):
+                    page.close()
+
         browser = self._ensure_browser()
         context = browser.new_context()  # a fresh one per job: no cookie goes from one job to the next
         try:
@@ -132,6 +244,16 @@ class BrowserPortalSubmitter:
         status = answer.status if answer is not None else 0
         body_html = page.content()
 
+        # In persistent local mode with an explicit user-authorized manual auth callback, pause for
+        # human login / MFA completion (NEVER bypasses CAPTCHA/MFA automatically), then re-verify.
+        if self.on_manual_auth is not None:
+            auth_status, gate_kind, reason = detect_security_gate(status_code=status, body_text=body_html)
+            if auth_status is AuthStatus.AUTH_REQUIRED or gate_kind is SecurityGateKind.MFA:
+                if self.on_manual_auth(request.platform, reason, page):
+                    answer = page.goto(target_url)
+                    status = answer.status if answer is not None else 0
+                    body_html = page.content()
+
         if page.locator("[data-code=DUPLICATE_APPLICATION]").count():
             return PortalSubmissionResponse("ALREADY_APPLIED", http_status=status, portal_code="ALREADY_APPLIED")
 
@@ -165,10 +287,22 @@ class BrowserPortalSubmitter:
         if not todo.complete:
             return PortalSubmissionResponse("WAITING_USER", questions=todo.ask, portal_code="UNKNOWN_QUESTION")
 
+        values: dict[str, str] = {}
+        if request.answer_values is not None:
+            names = tuple(sorted({k for k in todo.fill.values() if k in request.answers}))
+            values = request.answer_values(names) if names else {}
+            lacking: tuple[dict[str, str | None], ...] = tuple(
+                {"question": q.label[:300], "key": todo.fill[q.label]}
+                for q in labels
+                if todo.fill.get(q.label) in names and todo.fill[q.label] not in values
+            )
+            if lacking:  # approved by name, but its value is not in the central bank: the owner fills it
+                return PortalSubmissionResponse("WAITING_USER", questions=lacking, portal_code="UNKNOWN_QUESTION")
+
         for loc, q in zip(locators, labels, strict=True):
             if q.label in todo.fill:
                 tag = str(loc.evaluate("e => e.tagName.toLowerCase()"))
-                val = f"SIM-ANSWER:{todo.fill[q.label]}"
+                val = values.get(todo.fill[q.label], f"SIM-ANSWER:{todo.fill[q.label]}")
                 if tag == "select":
                     loc.select_option(label=val)
                 else:

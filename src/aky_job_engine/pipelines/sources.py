@@ -26,6 +26,76 @@ ACCOUNT_SYSTEMS = ("workday", "successfactors", "oracle", "taleo", "icims", "ava
 PER_COMPANY_SECONDS = 90
 MAX_TRIES = 3
 
+ACCESS_RESTRICTED_CODES = frozenset(
+    {"ROBOTS_TXT", "BOT_CHECK", "HTTP_401", "HTTP_403", "HTTP_429", "RESTRICTED_PLATFORM"}
+)
+INVALID_URL_CODES = frozenset(
+    {"HTTP_404", "HTTP_410", "HOST_NOT_ALLOWED", "NO_OFFICIAL_ENTRY", "NO_CAREERS_PAGE_FOUND", "MISSING"}
+)
+TRANSIENT_OUTAGE_CODES = frozenset({"HTTP_500", "HTTP_502", "HTTP_503", "HTTP_504"})
+NETWORK_ERROR_CODES = frozenset(
+    {"NETWORK_ERROR", "CONNECTERROR", "CONNECTTIMEOUT", "READTIMEOUT", "TIMEOUTEXCEPTION", "REMOTEPROTOCOLERROR"}
+)
+PARSE_ERROR_CODES = frozenset({"NO_JOBPOSTING_DATA", "PARSE_ERROR", "JSONDECODEERROR", "VALUEERROR"})
+
+
+def classify_source_outcome(access: str, code: str = "", batch: Batch | None = None) -> str:
+    """Classify a source scan into explicit diagnostic states so unreadable sources never masquerade as empty lists.
+
+    Categories:
+    - ``OK``: real postings read (or already known present).
+    - ``EMPTY_LIST``: confirmed complete read with genuinely zero open jobs.
+    - ``LISTED_DETAILS_UNREAD``: job list found, but detail pages could not be opened/read.
+    - ``PARSE_ERROR``: job detail pages opened, but structured posting data could not be parsed.
+    - ``NETWORK_ERROR``: transport/connection/timeout error.
+    - ``ACCESS_RESTRICTED``: 401/403/429, robots.txt, bot check, or restricted platform policy.
+    - ``INVALID_SOURCE_URL``: 404/410, invalid host, or missing careers entry.
+    - ``TRANSIENT_OUTAGE``: 5xx temporary server outage.
+    """
+    norm_code = (code or (batch.error if batch else "") or "").upper()
+    if access == "POLICY_BLOCKED" or norm_code in ACCESS_RESTRICTED_CODES:
+        return "ACCESS_RESTRICTED"
+    if norm_code in TRANSIENT_OUTAGE_CODES:
+        return "TRANSIENT_OUTAGE"
+    if norm_code in NETWORK_ERROR_CODES:
+        return "NETWORK_ERROR"
+    if access == "MISSING" or norm_code in INVALID_URL_CODES:
+        return "INVALID_SOURCE_URL"
+    if norm_code in PARSE_ERROR_CODES or (batch and batch.opened > 0 and batch.unparsed == batch.opened):
+        return "PARSE_ERROR"
+    if batch is not None:
+        if batch.postings or batch.present:
+            return "OK"
+        if norm_code in {"LISTED_DETAILS_UNREAD", "NO_MATCHING_JOB_DETAILS"} or (
+            (batch.listed or 0) > 0 and (batch.skipped > 0 or batch.opened == 0)
+        ):
+            return "LISTED_DETAILS_UNREAD"
+        if batch.complete and not norm_code and (batch.listed or 0) == 0:
+            return "EMPTY_LIST"
+        return "LISTED_DETAILS_UNREAD"
+    if access == "NO_JOBS":
+        return "EMPTY_LIST"
+    if access == "OK":
+        return "OK"
+    return "LISTED_DETAILS_UNREAD" if access == "UNREAD" else "NETWORK_ERROR"
+
+
+def _access_for_batch(batch: Batch, kind: str) -> tuple[str, str]:
+    """Never mark a source whose details could not be read or parsed as a healthy empty list."""
+    if batch.postings or batch.present:
+        return "OK", batch.error
+    if batch.error in ACCESS_RESTRICTED_CODES:
+        return "POLICY_BLOCKED", batch.error
+    if batch.error in PARSE_ERROR_CODES or (batch.opened > 0 and batch.unparsed == batch.opened):
+        return "UNREAD", batch.error or "NO_JOBPOSTING_DATA"
+    if batch.listed:
+        if batch.complete and not (batch.error or batch.skipped or batch.unparsed or batch.opened):
+            return "OK", ""  # the whole list was read and no title was worth opening
+        return "UNREAD", batch.error or "LISTED_DETAILS_UNREAD"
+    if kind != "site" and batch.complete and not batch.error:
+        return "NO_JOBS", ""
+    return "UNREAD", batch.error or "NO_LIST_FOUND"
+
 
 @dataclass
 class Found:
@@ -101,8 +171,7 @@ def examine(
                 continue
             if batch.postings or batch.listed or kind != "site":
                 out.kind, out.token, out.batch = kind, token, batch
-                out.access = "OK" if batch.postings or batch.listed else "NO_JOBS"
-                out.code = batch.error
+                out.access, out.code = _access_for_batch(batch, kind)
                 return out
             if time.monotonic() - started > PER_COMPANY_SECONDS:
                 break

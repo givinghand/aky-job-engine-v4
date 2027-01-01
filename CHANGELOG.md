@@ -1,5 +1,18 @@
 # Değişiklikler
 
+## 0.13.0 (2027-01-01): Windows Desktop operatör ve üretime hazırlık
+
+- `operators/cli.py --runtime local` artık doğrudan `LocalExecutor` ve güncel `BatchOperator` üzerinden çalışır; yerel işlemler Windows `msvcrt` (Linux'ta `fcntl`) süreç kilidiyle tekilleştirilir.
+- Ayrı Desktop servis kimliği (`antigravity-desktop-v4`, `operators/local/desktop_config.yaml`), ayrı oturum dosyası ve Windows Credential Manager + DPAPI tabanlı güvenli gizli saklama (`operators/local/secret_store.py`, `credentials` alt komutu).
+- Yerel tarayıcı sürücüsünde Chrome ve Microsoft Edge desteği, repo/OneDrive/kişisel profil dışında izole kalıcı profil modu (`--profile`) ve manuel giriş/MFA sonrası yeniden doğrulamalı devam mekanizması.
+- Tüm 11 platform sağlık durumu (`RATE_LIMITED`, `MAINTENANCE`, `ACCOUNT_RESTRICTED`, `SESSION_EXPIRED` dahil) için Seviye 1/2/3 ayrımı.
+- Şirket kariyer sitesi okuyucusu (`site.py`, `sources.py`, `discover.py`): çok dilli site haritası önceliklendirme, şablon site haritasında başlangıç sayfası link keşfi (Fichtner ve Lödige düzeltmesi) ve 7 sınıflı kaynak teşhisi.
+- Resmî başvuru e-postaları için gerçek gönderim yapmadan V18 SHA-256 doğrulamalı `DRY_RUN` önizlemesi (`EmailPortal.preview`).
+- Dashboard ve migration `0022_desktop_and_dashboard_readiness` (+ geri alma): Remote/Desktop operatör durumları, ülke/rol kapsamlı cevap bankası (`answer_bank_scopes`), panelden `REVIEW_REQUIRED` ilan inceleme kararı (`review_job`), ve `CV_CLEANUP_DELETE` kapalı banner düzeltmesi.
+- Merkezi cevap bankası artık puanlamada ve başvuru sıralamasında okunur (`rules-9`); yeni çalışma izni cevabı yurt dışı ilanlarını yeniden puanlar.
+- Operatör, yalnız kirasını tuttuğu iş için en çok 5 cevabın değerini isteyebilir (`POST /v3/jobs/{id}/answers`); toplu işler DRY_RUN'da yer tutucu yazmaya devam eder.
+- Devralma düzeltmeleri: Linux mypy hatası, `0022` geri alma dosyası, sorgu parametreli ilan adreslerinin kaybolması, tamamı okunan ve uygun başlığı olmayan listelerin "okunamadı" sayılması, `LOCK_BUSY` çıktısı.
+
 ## 0.12.0 (2027-01-01): canlıya geçiş güvenceleri
 
 - Platform sağlığı DRY_RUN ve LIVE için ayrı tutulur. Panelden kapatılan (`DISABLED`) platform ikisinde de kapalıdır.

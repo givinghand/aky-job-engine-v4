@@ -360,10 +360,19 @@ def run(
                 ),
             )
             # A truncated source keeps its old success time, so the next run picks up the rest at once.
+            # Never mark a source that listed URLs but failed to read/parse any detail page as healthy OK.
+            unreadable_list = (
+                bool(batch.listed)
+                and not batch.postings
+                and not batch.present
+                and (batch.unparsed > 0 or batch.skipped > 0)
+            )
+            source_health = "DEGRADED" if (batch.skipped or batch.error or unreadable_list) else "OK"
+            err_code = batch.error or ("LISTED_DETAILS_UNREAD" if unreadable_list else None)
             conn.execute(
                 """update sources set health = %s, last_error_code = %s,
                             last_success = case when %s then last_success else now() end where id = %s""",
-                ("DEGRADED" if batch.skipped or batch.error else "OK", batch.error or None, truncated, src["id"]),
+                (source_health, err_code, truncated, src["id"]),
             )
             conn.execute(
                 """insert into sync_cursors (source_id, last_succeeded_at) values (%s, now())

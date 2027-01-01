@@ -1,0 +1,55 @@
+# AKY V4 Desktop Operator Configuration (Windows / Local Workstation)
+# Public, non-secret operational blueprint. Never place tokens, keys, or personal data here.
+version: 1
+runtime: local
+target_environment: windows_desktop_workstation
+
+# Separate service identity from Cloud (antigravity-cloud-v4).
+# Secrets are stored strictly in Windows Credential Manager or DPAPI (never in repo, OneDrive, or plaintext files).
+defaults:
+  mode: DRY_RUN # the only value the operator accepts from this file
+  bridge_url: https://pyeswuveihkkkjwmwdwj.supabase.co/functions/v1/quick-responder
+  schema_version: "3.0"
+  operator_id: antigravity-desktop-v4
+  queue_limit: 10
+  timeout_seconds: 30
+  max_retries: 3
+  required_initial_scopes:
+    - read
+    - intake
+  full_dry_run_scopes:
+    - read
+    - intake
+    - claim
+    - write_jd
+    - pack
+    - result
+
+execution_guarantees:
+  process_lock: windows_msvcrt_or_posix_fcntl
+  authoritative_lock: supabase_job_leases
+  isolated_from_cloud_identity: true
+  pdf_upload_strategy: in_memory_buffer
+  credential_storage:
+    primary: windows_credential_manager
+    fallback: windows_dpapi
+  profile_storage: local_appdata_outside_repo_and_onedrive
+  never_touch_personal_browser_profile: true
+  supported_browsers:
+    - chrome
+    - msedge
+
+platform_policy:
+  restricted_manual_handoff:
+    - linkedin
+    - indeed
+    - kariyer.net
+    - glassdoor
+  permitted_test_targets:
+    - synthetic_portal
+  security_gates:
+    bypass_captcha: false
+    bypass_mfa: false
+    on_session_expired: AUTH_REQUIRED
+    isolate_platform_failures: true
+    notify_owner_once_per_platform: true

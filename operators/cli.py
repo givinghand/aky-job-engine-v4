@@ -7,6 +7,7 @@ with Python 3.12+ and zero PowerShell dependency.
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import signal
 import sys
@@ -20,24 +21,28 @@ from operators.core.auth import AuthRegistry
 from operators.core.batch import BatchOperator
 from operators.core.bridge_client import BridgeError, OperatorBridgeClient
 from operators.core.channel import apply_on_channel, from_records
-from operators.core.config import OperatorConfig, OperatorMode, RuntimeTarget
+from operators.core.config import OperatorConfig, OperatorMode, RuntimeTarget, desktop_defaults
+from operators.core.locking import LockAcquisitionError
 from operators.core.pdf_upload import generate_synthetic_v18_sized_pdf, prepare_in_memory_pdf
 from operators.core.rehearsal import open_driver, rehearse
 from operators.core.session import default_session_file
 from operators.core.synthetic_portal import SyntheticPortalServer, SyntheticPortalSubmitter
 from operators.core.workflow import PortalSubmissionRequest
+from operators.local.paths import default_desktop_session_file
+from operators.local.runner import LocalExecutor
+from operators.local.secret_store import SecretStoreError, default_desktop_secret_store
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aky-operator",
-        description="AKY V4 modular Cloud-First / Local operator CLI (Bridge Contract 3.0)",
+        description="AKY V4 modular Cloud-First / Local Desktop operator CLI (Bridge Contract 3.0)",
     )
     parser.add_argument(
         "--runtime",
         choices=[RuntimeTarget.CLOUD.value, RuntimeTarget.LOCAL.value],
         default=RuntimeTarget.CLOUD.value,
-        help="Execution runtime: cloud (default, stateless Remote Agents) or local (workstation)",
+        help="Execution runtime: cloud (default, stateless Remote Agents) or local (Windows/Desktop workstation)",
     )
     parser.add_argument(
         "--mode",
@@ -48,6 +53,18 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--operator-id", default=None, help="Operator identifier matching ^[a-z0-9_-]{2,40}$")
     parser.add_argument("--bridge-url", default=None, help="Bridge base URL (default: AKY_BRIDGE_URL)")
     parser.add_argument("--dotenv", default=None, help="Optional local .env path (local runtime only)")
+    parser.add_argument("--lock-dir", default=None, help="Optional local lock directory (local runtime only)")
+    parser.add_argument(
+        "--browser",
+        choices=["auto", "chrome", "edge"],
+        default="auto",
+        help="Browser channel for local/browser driver (auto, chrome, edge)",
+    )
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help="Optional persistent local browser profile name or safe path outside repo/OneDrive (local runtime only)",
+    )
     parser.add_argument("--allow-loopback", action="store_true", help="Allow http://127.0.0.1 for local tests")
 
     sub = parser.add_subparsers(dest="command", required=True)
@@ -128,6 +145,11 @@ def _build_parser() -> argparse.ArgumentParser:
     auth_cmd.add_argument("--platform", required=True)
     auth_cmd.add_argument("--url", default="")
 
+    creds = sub.add_parser(
+        "credentials", help="Manage Desktop service secret in Windows Credential Manager / DPAPI (no plaintext)"
+    )
+    creds.add_argument("cred_action", choices=["status", "set", "delete"])
+
     go = sub.add_parser("go", help="The standard start: works through the batch, or goes on with the open one")
     go.add_argument("--max-jobs", type=int, default=10, help="jobs per batch, 1 to 50")
     go.add_argument("--max-minutes", type=float, default=25.0, help="stops in good order after this time")
@@ -135,8 +157,8 @@ def _build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser(
         "run", help="The whole operation: intake, documents, delivery, then the permitted applications"
     )
-    run.add_argument("--postings", default="~/aky-postings", help="folder of posting files (*.json)")
-    run.add_argument("--out", default="~/aky-packages", help="where the documents go; outside the repository")
+    run.add_argument("--postings", default=None, help="folder of posting files (*.json); outside repo & OneDrive")
+    run.add_argument("--out", default=None, help="where the documents go; outside repo & OneDrive")
     run.add_argument("--wait-minutes", type=float, default=15.0, help="how long to wait for the engine")
     run.add_argument("--max-jobs", type=int, default=10)
     run.add_argument("--max-minutes", type=float, default=25.0)
@@ -175,16 +197,54 @@ def _now_iso() -> str:
 def _config_from_args(args: argparse.Namespace) -> OperatorConfig:
     runtime = RuntimeTarget(args.runtime)
     mode = OperatorMode(args.mode) if args.mode else None
-    dotenv = Path(args.dotenv) if (args.dotenv and runtime is RuntimeTarget.LOCAL) else None
-    return OperatorConfig.from_env(
+    is_local = runtime is RuntimeTarget.LOCAL
+    dotenv = Path(args.dotenv) if (args.dotenv and is_local) else None
+    lock_dir = Path(args.lock_dir) if (args.lock_dir and is_local) else None
+    cfg = OperatorConfig.from_env(
         runtime=runtime,
         mode=mode,
         operator_id=args.operator_id,
         bridge_url=args.bridge_url,
         dotenv_path=dotenv,
+        lock_dir=lock_dir,
         allow_insecure_loopback=bool(args.allow_loopback),
-        # One command is one process. The session id (no secret) lets the next command keep the lease of this one.
-        session_file=default_session_file(),
+        use_desktop_defaults=is_local,
+        session_file=None if is_local else default_session_file(),
+    )
+    if is_local and cfg.session_file is None:
+        return OperatorConfig(
+            bridge_url=cfg.bridge_url,
+            bridge_token=cfg.bridge_token,
+            operator_id=cfg.operator_id,
+            mode=cfg.mode,
+            runtime=cfg.runtime,
+            schema_version=cfg.schema_version,
+            timeout_seconds=cfg.timeout_seconds,
+            max_retries=cfg.max_retries,
+            max_retry_wait_seconds=cfg.max_retry_wait_seconds,
+            queue_limit=cfg.queue_limit,
+            allow_insecure_loopback=cfg.allow_insecure_loopback,
+            lock_dir=cfg.lock_dir,
+            expected_scopes=cfg.expected_scopes,
+            service_secret=cfg.service_secret,
+            session_file=default_desktop_session_file(cfg.operator_id),
+        )
+    return cfg
+
+
+def _local_executor_from_args(args: argparse.Namespace) -> LocalExecutor:
+    mode = OperatorMode(args.mode) if args.mode else None
+    dotenv = Path(args.dotenv) if args.dotenv else None
+    lock_dir = Path(args.lock_dir) if args.lock_dir else None
+    return LocalExecutor.from_env(
+        mode=mode,
+        operator_id=args.operator_id,
+        bridge_url=args.bridge_url,
+        dotenv_path=dotenv,
+        lock_dir=lock_dir,
+        allow_insecure_loopback=bool(args.allow_loopback),
+        browser_channel=args.browser,
+        browser_profile=args.profile,
     )
 
 
@@ -219,6 +279,22 @@ def _run_synthetic_selftest() -> dict[str, Any]:
     }
 
 
+def _credentials(args: argparse.Namespace) -> dict[str, Any]:
+    if RuntimeTarget(args.runtime) is not RuntimeTarget.LOCAL:
+        raise ValueError("Desktop credential store is only available with --runtime local")
+    op_id = args.operator_id or desktop_defaults()["AKY_OPERATOR_ID"]
+    store = default_desktop_secret_store()
+    if args.cred_action == "status":
+        return store.status(op_id)
+    if args.cred_action == "delete":
+        removed = store.delete(op_id)
+        return {"operator_id": op_id, "deleted": removed}
+    # set: read strictly from hidden prompt or stdin pipe; never pass secrets on CLI argv!
+    raw = getpass.getpass(f"Service secret for {op_id}: ") if sys.stdin.isatty() else sys.stdin.readline()
+    store.store(op_id, raw.strip())
+    return store.status(op_id) | {"stored": True}
+
+
 NEXT = {
     "DONE": "Finished. Nothing is left that this operator may do.",
     "PAUSED": "Work is left. Run the same command again; it goes on where it stopped.",
@@ -229,6 +305,10 @@ EXIT = {"DONE": 0, "PAUSED": 3, "BLOCKED": 2, "ERROR": 1}
 
 
 def _go(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if RuntimeTarget(args.runtime) is RuntimeTarget.LOCAL:
+        executor = _local_executor_from_args(args)
+        return executor.run_batch(max_jobs=args.max_jobs, max_minutes=args.max_minutes, driver=args.driver)
+
     if not 1 <= args.max_jobs <= 50:
         raise ValueError("--max-jobs must be 1 to 50")
     cfg = _config_from_args(args)
@@ -245,7 +325,7 @@ def _go(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     try:
         # DRY_RUN: every form is the synthetic one on this machine. No page of an employer is opened.
         with OperatorBridgeClient(cfg) as bridge, SyntheticPortalServer() as portal:
-            name, opened = open_driver(portal.base_url, args.driver)
+            name, opened = open_driver(portal.base_url, args.driver, browser_channel=args.browser)
             with opened as submitter:
                 operator = BatchOperator(bridge, submitter, should_stop=lambda: ended[0] if ended else None)
                 report = operator.run(args.max_jobs, args.max_minutes)
@@ -258,15 +338,29 @@ def _go(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """Motor B in one command. Safe to repeat: postings and documents are matched, nothing is applied twice."""
+    if RuntimeTarget(args.runtime) is RuntimeTarget.LOCAL:
+        executor = _local_executor_from_args(args)
+        return executor.run_full(
+            postings_dir=Path(args.postings) if args.postings else None,
+            out_dir=Path(args.out) if args.out else None,
+            wait_minutes=args.wait_minutes,
+            max_jobs=args.max_jobs,
+            max_minutes=args.max_minutes,
+            driver=args.driver,
+        )
+
     cfg = _config_from_args(args)
     if cfg.mode is not OperatorMode.DRY_RUN:
         raise ValueError("Batches work in DRY_RUN only")
     out: dict[str, Any] = {"mode": cfg.mode.value}
+    postings_path = Path(args.postings or "~/aky-postings").expanduser()
+    out_path = Path(args.out or "~/aky-packages")
     with OperatorBridgeClient(cfg) as bridge:
         bridge.doctor(enforce_mode_match=True)
-        folder = Path(args.postings).expanduser()
-        out["intake"] = platform.intake(bridge, folder) if folder.exists() else {"accepted": 0, "refused": []}
-        out["documents"] = platform.collect(bridge, Path(args.out), args.wait_minutes)
+        out["intake"] = (
+            platform.intake(bridge, postings_path) if postings_path.exists() else {"accepted": 0, "refused": []}
+        )
+        out["documents"] = platform.collect(bridge, out_path, args.wait_minutes)
     applied, code = _go(args)
     out["applications"] = applied
     out["state"], out["code"] = applied["state"], applied["code"]
@@ -277,6 +371,10 @@ def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 
 def _apply_channel(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if RuntimeTarget(args.runtime) is RuntimeTarget.LOCAL:
+        executor = _local_executor_from_args(args)
+        return executor.apply_channel(job_id=args.job_id, channel=args.channel, driver=args.driver)
+
     cfg = _config_from_args(args)
     if cfg.mode is not OperatorMode.DRY_RUN:
         raise ValueError("Channels work in DRY_RUN only")
@@ -286,7 +384,7 @@ def _apply_channel(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             refused = {"job_id": args.job_id, "outcome": "REFUSED", "code": found["refused"], "real_applications": 0}
             return {"mode": cfg.mode.value} | refused | {"channels": found["channels"]}, 3
         with SyntheticPortalServer() as portal:
-            _, opened = open_driver(portal.base_url, args.driver)
+            _, opened = open_driver(portal.base_url, args.driver, browser_channel=args.browser)
             with opened as submitter:
                 out = apply_on_channel(
                     bridge,
@@ -404,6 +502,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             out, code = _run(args)
         elif args.command == "apply-channel":
             out, code = _apply_channel(args)
+        elif args.command == "credentials":
+            out = _credentials(args)
         elif args.command == "rehearsal":
             out = rehearse(args.driver)
             code = 0 if out["result"] == "PASS" else 1
@@ -421,7 +521,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             out = _dispatch_bridge(args)
         print(json.dumps(out, indent=2, sort_keys=True))
         return code
-    except (BridgeError, ValueError) as exc:
+    except LockAcquisitionError as exc:
+        # The same shape as every other stop, so that the agent reads `state` and `code`.
+        print(json.dumps({"state": "BLOCKED", "code": "LOCK_BUSY", "detail": str(exc)}))
+        return 2
+    except (BridgeError, SecretStoreError, ValueError) as exc:
         error = exc.code if isinstance(exc, BridgeError) else "INVALID_CONFIG"
         print(json.dumps({"error": error, "detail": str(exc)}), file=sys.stderr)
         return 1

@@ -36,6 +36,9 @@ class SecurityGateKind(StrEnum):
     MFA = "MFA"
     ACCESS_DENIED = "ACCESS_DENIED"
     UNSUPPORTED_AUTH = "UNSUPPORTED_AUTH"
+    ACCOUNT_RESTRICTED = "ACCOUNT_RESTRICTED"
+    RATE_LIMITED = "RATE_LIMITED"
+    MAINTENANCE = "MAINTENANCE"
 
 
 class PlatformPolicy(StrEnum):
@@ -58,6 +61,15 @@ _MFA_RE = re.compile(
 )
 _UNSUPPORTED_AUTH_RE = re.compile(
     r"(webauthn|passkey|hardware security key|smart card|unsupported auth)",
+    re.IGNORECASE,
+)
+_ACCOUNT_RESTRICTED_RE = re.compile(
+    r"(account (is |has been )?(restricted|suspended|locked|disabled|blocked)|"
+    r"unusual activity detected|hesabınız (kısıtlandı|askıya alındı))",
+    re.IGNORECASE,
+)
+_MAINTENANCE_RE = re.compile(
+    r"(scheduled maintenance|temporarily unavailable|under maintenance|bakım çalışması)",
     re.IGNORECASE,
 )
 
@@ -89,12 +101,18 @@ def detect_security_gate(
     hdrs = {k.lower(): v for k, v in (headers or {}).items()}
     combined = f"{body_text}\n{' '.join(hdrs.values())}"
 
+    if _ACCOUNT_RESTRICTED_RE.search(combined):
+        return AuthStatus.BLOCKED_SECURITY_GATE, SecurityGateKind.ACCOUNT_RESTRICTED, "ACCOUNT_RESTRICTED_STOP"
     if _CAPTCHA_RE.search(combined):
         return AuthStatus.BLOCKED_SECURITY_GATE, SecurityGateKind.CAPTCHA, "CAPTCHA_DETECTED_STOP"
     if _MFA_RE.search(combined):
         return AuthStatus.BLOCKED_SECURITY_GATE, SecurityGateKind.MFA, "MFA_REQUIRED_STOP"
     if _UNSUPPORTED_AUTH_RE.search(combined):
         return AuthStatus.BLOCKED_SECURITY_GATE, SecurityGateKind.UNSUPPORTED_AUTH, "UNSUPPORTED_AUTH_STOP"
+    if status_code == 429:
+        return AuthStatus.BLOCKED_SECURITY_GATE, SecurityGateKind.RATE_LIMITED, "RATE_LIMITED_429_STOP"
+    if status_code == 503 or _MAINTENANCE_RE.search(combined):
+        return AuthStatus.BLOCKED_SECURITY_GATE, SecurityGateKind.MAINTENANCE, "MAINTENANCE_STOP"
     if status_code == 401 or "session expired" in body_text.lower() or "token expired" in body_text.lower():
         return AuthStatus.AUTH_REQUIRED, SecurityGateKind.NONE, "SESSION_OR_TOKEN_EXPIRED"
     if status_code == 403:

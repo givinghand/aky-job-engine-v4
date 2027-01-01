@@ -8,14 +8,40 @@ from urllib.parse import urlsplit
 
 from .bridge_client import BridgeError
 
+# Full 11-state platform health vocabulary shared with Supabase platform_health_worlds.
+PLATFORM_STATUSES = (
+    "HEALTHY",
+    "AUTH_REQUIRED",
+    "SESSION_EXPIRED",
+    "MFA_REQUIRED",
+    "CAPTCHA_REQUIRED",
+    "ACCOUNT_RESTRICTED",
+    "RATE_LIMITED",
+    "NETWORK_ERROR",
+    "ACCESS_NOT_PERMITTED",
+    "MAINTENANCE",
+    "DISABLED",
+)
+
 # a wall the operator met -> what it reports about the platform
 WALL_STATUS = {
     "LOGIN_REQUIRED": "AUTH_REQUIRED",
+    "SESSION_EXPIRED": "SESSION_EXPIRED",
     "MFA": "MFA_REQUIRED",
     "CAPTCHA": "CAPTCHA_REQUIRED",
     "ACCESS_DENIED": "ACCESS_NOT_PERMITTED",
+    "ACCOUNT_RESTRICTED": "ACCOUNT_RESTRICTED",
+    "RATE_LIMITED": "RATE_LIMITED",
+    "MAINTENANCE": "MAINTENANCE",
 }
-PERSON_NEEDED = {*WALL_STATUS.values(), "SESSION_EXPIRED", "ACCOUNT_RESTRICTED"}
+PERSON_NEEDED = {
+    "AUTH_REQUIRED",
+    "SESSION_EXPIRED",
+    "MFA_REQUIRED",
+    "CAPTCHA_REQUIRED",
+    "ACCOUNT_RESTRICTED",
+    "ACCESS_NOT_PERMITTED",
+}
 DETAIL_CODES = (
     "EXTERNAL_ATS_REDIRECT",
     "ASSESSMENT_OR_VIDEO_REQUIRED",

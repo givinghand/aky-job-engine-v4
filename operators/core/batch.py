@@ -14,6 +14,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Protocol
 
 import httpx
@@ -39,7 +40,11 @@ GATES = {
     SecurityGateKind.MFA: "MFA",
     SecurityGateKind.ACCESS_DENIED: "ACCESS_DENIED",
     SecurityGateKind.UNSUPPORTED_AUTH: "UNSUPPORTED_AUTH",
+    SecurityGateKind.ACCOUNT_RESTRICTED: "ACCOUNT_RESTRICTED",
+    SecurityGateKind.RATE_LIMITED: "RATE_LIMITED",
+    SecurityGateKind.MAINTENANCE: "MAINTENANCE",
 }
+DEFERRED_PLATFORM_GATES = frozenset({"RATE_LIMITED", "MAINTENANCE"})
 DEFERRED_PACK_CODES = frozenset({"NOT_READY", "PACK_STALE", "NEEDS_JD"})
 SIGNED_URL_EXPIRED_STATUSES = frozenset({400, 401, 403, 404, 410})
 USED_TARGET_CODES = frozenset({"TARGET_ALREADY_USED", "CHANNEL_ALREADY_USED"})
@@ -117,9 +122,12 @@ class BatchOperator:
         duplicate_guard: DuplicateApplicationGuard | None = None,
         should_stop: Callable[[], str | None] = lambda: None,
         clock: Callable[[], float] = time.monotonic,
+        # OperatorBridgeClient.fetch_answers. Left out in DRY_RUN runs: placeholders are enough there.
+        read_answers: Callable[[int, str, int, tuple[str, ...]], dict[str, str]] | None = None,
     ) -> None:
         if mode is not OperatorMode.DRY_RUN:
             raise ValueError("Batches work in DRY_RUN only")
+        self.read_answers = read_answers
         self.bridge, self.submitter, self.mode = bridge, submitter, mode
         self.auth = auth or AuthRegistry()
         self.duplicate_guard = duplicate_guard or DuplicateApplicationGuard()
@@ -372,6 +380,7 @@ class BatchOperator:
                 expected_title=str(item.get("title", "")),
                 channel=channel,
                 owner_answered=tuple(str(q) for q in item.get("owner_answers", ())),
+                answer_values=partial(self.read_answers, *held) if self.read_answers else None,
             )
         )
         if not answer.submitted_attempt_started:
@@ -386,15 +395,21 @@ class BatchOperator:
                 )
                 return "CLOSED", "JOB_CLOSED", ""
             code, detail = self._wall(platform, answer)
-            specific = handoff_code(code, detail)
+            if code in DEFERRED_PLATFORM_GATES:
+                paused_platforms.add(platform)
+                tell(self.bridge, health_key, WALL_STATUS[code])
+                self.bridge.release(*held, reason="STOPPED_BEFORE_SUBMIT", code=code)
+                return "PLATFORM_PAUSED", code, detail
+            handoff_arg = "ACCESS_DENIED" if code == "ACCOUNT_RESTRICTED" else code
+            specific = handoff_code(handoff_arg, detail)
             questions = answer.questions if specific in {"UNKNOWN_QUESTION", "FORM_CHANGED"} else ()
             try:
                 self.bridge.handoff(*held, specific, questions)
             except BridgeError as exc:  # a bridge without the detailed codes takes the general one
-                if exc.code != "BAD_CODE" or specific == code:
+                if exc.code != "BAD_CODE" or specific == handoff_arg:
                     raise
-                specific = code
-                self.bridge.handoff(*held, code, answer.questions if code == "UNKNOWN_QUESTION" else ())
+                specific = handoff_arg
+                self.bridge.handoff(*held, handoff_arg, answer.questions if handoff_arg == "UNKNOWN_QUESTION" else ())
             if code in WALL_STATUS:
                 paused_platforms.add(platform)
                 tell(self.bridge, health_key, WALL_STATUS[code])

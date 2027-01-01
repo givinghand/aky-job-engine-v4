@@ -26,8 +26,14 @@ class Grant:
     session_id: str
 
 
-def default_session_file() -> Path:
-    return Path(os.environ.get("AKY_SESSION_FILE") or Path(tempfile.gettempdir()) / "aky-operator-session")
+def default_session_file(operator_id: str | None = None) -> Path:
+    explicit = os.environ.get("AKY_SESSION_FILE", "").strip()
+    if explicit:
+        return Path(explicit)
+    if operator_id:
+        safe = re.sub(r"[^a-z0-9_-]", "_", operator_id.lower())
+        return Path(tempfile.gettempdir()) / f"aky-operator-session-{safe}"
+    return Path(tempfile.gettempdir()) / "aky-operator-session"
 
 
 class ServiceSession:

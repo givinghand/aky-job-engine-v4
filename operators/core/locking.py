@@ -117,15 +117,18 @@ class CrossPlatformLock:
         if self._handle is not None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        fh = self.path.open("a+b")
+        # Open without O_APPEND semantics so byte 0 can be locked cleanly and metadata written at offset 1,
+        # while preserving ``fh.name`` as the file path string for lock backends.
+        fh = open(self.path, "r+b", opener=lambda p, _f: os.open(p, os.O_RDWR | os.O_CREAT, 0o600))
         deadline = time.monotonic() + max(0.0, self.timeout_seconds)
         backend = self._backend()
         try:
             while True:
                 if backend.try_lock(fh):
-                    fh.seek(0)
-                    fh.truncate()
+                    # Preserve byte 0 (locked by msvcrt on Windows) and write PID metadata starting at byte 1.
+                    fh.seek(1)
                     fh.write(f"pid={os.getpid()}\n".encode("ascii"))
+                    fh.truncate()
                     fh.flush()
                     self._handle = fh
                     return

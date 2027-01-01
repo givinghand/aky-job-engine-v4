@@ -159,7 +159,18 @@ def test_every_path_of_the_contract_exists():
         "/v3/flow",
     } | {
         f"/v3/jobs/{{id}}/{x}"
-        for x in ("claim", "heartbeat", "jd", "pack", "result", "release", "submitting", "handoff", "channels")
+        for x in (
+            "claim",
+            "heartbeat",
+            "jd",
+            "pack",
+            "result",
+            "release",
+            "submitting",
+            "handoff",
+            "channels",
+            "answers",
+        )
     }
     assert set(SPEC["paths"]) == want and SPEC["info"]["version"] == "3.0"
 

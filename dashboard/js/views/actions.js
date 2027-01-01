@@ -5,11 +5,12 @@ import { label } from "../labels.js";
 
 const ERRORS = {
   BAD_RECEIPT: "Makbuz numarası geçersiz. Simülasyonda SIM- ile başlamalı, gerçek başvuruda SIM- ile başlamamalı.",
-  BAD_ANSWER: "Cevap boş veya çok uzun.", ALREADY_ANSWERED: "Bu soru zaten cevaplanmış.", RESULT_UNCERTAIN: "Önce başvurunun sonucunu kaydet.",
+  BAD_ANSWER: "Cevap boş veya çok uzun.", BAD_SCOPE: "Kapsam geçersiz (default, country:TR veya role:...).", ALREADY_ANSWERED: "Bu soru zaten cevaplanmış.", RESULT_UNCERTAIN: "Önce başvurunun sonucunu kaydet.",
+  BAD_DECISION: "Geçersiz inceleme kararı.", FULL_TEXT_NEEDED: "Onaylamak için ilanın tam metni (en az 400 karakter) gerekli.", JOB_NOT_OVERRIDABLE: "Bu ilan artık inceleme beklemiyor.",
   NOT_WAITING_FOR_A_VERDICT: "Bu kayıt artık sonuç beklemiyor.", NOT_WAITING_FOR_A_NEW_LOOK: "Bu iş artık yeniden değerlendirme beklemiyor.",
   PLATFORM_DISABLED: "Bu platform kapatılmış; panelden açılamaz.", OFFLINE: "Sunucuya ulaşılamadı. Yeniden dene; işlem iki kez yapılmaz.",
 };
-const DONE = { SAVED: "Cevap merkezi cevap bankasına kaydedildi.", QUEUED_AGAIN: "İş yeniden kuyrukta.", MORE_QUESTIONS: "Cevap kaydedildi, başka soru var.", HEALTHY: "Platform açıldı.", CONFIRMED: "Başvuru doğrulandı olarak kaydedildi.", NOT_SENT: "Gönderilmedi olarak kaydedildi." };
+const DONE = { SAVED: "Cevap merkezi cevap bankasına kaydedildi.", QUEUED_AGAIN: "İş yeniden kuyrukta.", MORE_QUESTIONS: "Cevap kaydedildi, başka soru var.", HEALTHY: "Platform açıldı.", CONFIRMED: "Başvuru doğrulandı olarak kaydedildi.", NOT_SENT: "Gönderilmedi olarak kaydedildi.", SHORTLISTED: "İlan uygun olarak onaylandı ve CV kuyruğuna alındı.", FILTERED_OUT: "İlan elendi olarak işaretlendi." };
 
 // A button or a small form. The request id stays the same until the step has worked, so a retry never does it twice.
 function step(api, { action, args, question, button, fields = [] }) {
@@ -41,15 +42,22 @@ const list = (rows, draw, none) => (rows.length ? h("ul", { class: "lines stack"
 export function actions(d, api) {
   if (!d) return [card("İşlem merkezi", empty("İşlem merkezi henüz veritabanında yok."))];
   const dry = d.mode === "DRY_RUN";
-  const missing = d.missing_answers ?? [], readiness = d.readiness ?? [];
+  const missing = d.missing_answers ?? [], readiness = d.readiness ?? [], reviews = d.review_jobs ?? [];
   return [
     card(`Eksik aday cevapları (${num(missing.length)})`, list(missing, (key) => [h("b", {}, label(key)),
       step(api, { action: "answer_question", args: { key }, button: "Bankaya kaydet", question: `"${label(key)}" cevabı merkezi cevap bankasına kaydedilsin ve bundan sonraki başvurularda kullanılsın mı?`,
-        fields: field("Standart cevabın", h("textarea", { name: "answer", required: true, maxlength: 2000, rows: 2 })) })], "Eksik standart cevap yok."),
+        fields: [
+          field("Standart cevabın", h("textarea", { name: "answer", required: true, maxlength: 2000, rows: 2 })),
+          field("Kapsam (isteğe bağlı: default, country:TR, country:EU, country:ME)", h("input", { name: "scope", value: "default", maxlength: 48 })),
+        ] })], "Eksik standart cevap yok."),
       missing.length > 0 && note("Kaydettiğin cevap panelde bir daha gösterilmez ve operatöre yalnız adı gider.")),
     card("Gerçek operasyon engelleri", list(readiness, (r) => [h("b", {}, label(r.motor)),
       h("small", {}, r.ready ? "Hazır" : r.blockers.map(label).join(" · ")), h("small", {}, ["Son kontrol: ", when(r.at)])], "Henüz kontrol edilmedi. Bu durumda hiçbir motor gerçek gönderime hazır sayılmaz."),
       note("Hazır olmayan motor gerçek gönderim yapmaz; diğer motorlar etkilenmez. Platform oturumunun operatörde kalıcı olduğu doğrulanmış değildir.")),
+    card(`İnceleme bekleyen ilanlar (${num(reviews.length)})`, list(reviews, (j) => [h("b", {}, h("a", { href: `#/ilan/${j.id}` }, j.title)),
+      h("small", {}, `${j.company} · ${j.location || "Konum belirsiz"} · Puan: ${num(j.score)}`), out(j.url, "İlanı aç"),
+      step(api, { action: "review_job", args: { id: j.id, decision: "SHORTLISTED" }, button: "Uygun (CV üret)", question: `"${j.title}" ilanı uygun olarak onaylansın ve V18 CV kuyruğuna alınsın mı?` }),
+      step(api, { action: "review_job", args: { id: j.id, decision: "FILTERED_OUT" }, button: "Ele", question: `"${j.title}" ilanı elensin mi?` })], "İnceleme bekleyen ilan yok.")),
     card(`Form soruları (${num(d.questions.length)})`, list(d.questions, (q) => [h("p", {}, q.question), about(q),
       step(api, { action: "answer_question", args: { id: q.id }, button: "Cevabı kaydet", question: "Bu cevap bu başvuru için kaydedilsin ve iş yeniden kuyruğa alınsın mı?",
         fields: field("Cevabın", h("textarea", { name: "answer", required: true, maxlength: 2000, rows: 2 })) })], "Cevap bekleyen soru yok.")),

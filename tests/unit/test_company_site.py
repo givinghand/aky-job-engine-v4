@@ -38,3 +38,14 @@ def test_robots_and_missing_addresses_give_nothing():
 def test_a_namesake_is_not_taken_for_the_company():
     other = {"https://hillinsaat.com.tr/": "<title>Hill İnşaat</title>inşaat ik@hillinsaat.com.tr"}
     assert site.look("Hill International", web(other)).domain == ""
+
+
+def test_a_job_named_in_the_query_is_kept_and_a_full_list_without_a_fitting_title_is_healthy():
+    from aky_job_engine.collectors.site import _is_job_detail_url
+    from aky_job_engine.models import Batch
+    from aky_job_engine.pipelines.sources import _access_for_batch
+
+    assert _is_job_detail_url("https://a.example/job-openings/detail?id=7")
+    assert not _is_job_detail_url("https://a.example/job-openings/detail")
+    assert _access_for_batch(Batch(listed=4, complete=True), "site") == ("OK", "")
+    assert _access_for_batch(Batch(listed=4, complete=False), "site")[0] == "UNREAD"
