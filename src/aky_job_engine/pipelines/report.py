@@ -250,3 +250,17 @@ def target_sources(conn: Conn) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         "top": [dict(r) for r in top],
     }
     return rows, totals
+
+
+def register_sources(conn: Conn) -> list[dict[str, Any]]:
+    """What the last scan of each source of the register gave. Their ids hold register numbers only, so an empty list,
+    a list without a fitting title and a failed scan can be told apart in a public log. Sources of the yaml carry names
+    and stay out."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            """select s.id, s.health, s.last_error_code as code, s.listed, s.opened, s.unparsed, count(j.id) as jobs
+               from sources s left join job_postings j on j.source_id = s.id
+               where s.origin = 'REGISTER' and s.permitted group by s.id order by s.id"""
+        ).fetchall()
+    ]

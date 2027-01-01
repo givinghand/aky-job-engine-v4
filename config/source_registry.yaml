@@ -8,7 +8,7 @@ allowed_hosts:
   - api.adzuna.com
   - jobicy.com
   - api.smartrecruiters.com
-  - www.workable.com
+  - apply.workable.com
 allowed_suffixes: [.recruitee.com, .jobs.personio.de, .jobs.personio.com]
 sources:
   - {id: "lever:laminarprojects", type: lever, token: laminarprojects, company: "Laminar Projects", permitted: true, interval_minutes: 240}
