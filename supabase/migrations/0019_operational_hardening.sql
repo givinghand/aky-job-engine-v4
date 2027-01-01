@@ -442,15 +442,17 @@ create function bridge(p_token text, p_method text, p_path text, p_query jsonb, 
 language plpgsql security definer set search_path = aky, pg_temp as $$
 declare t api_tokens; out jsonb; x text; code int; jid bigint; l job_leases; blockers text[]; url text;
 begin
-  if p_path ~ '^/v3/(platforms(/status)?|submissions(/[0-9]{1,15}/[a-z-]+)?)$' or (p_method = 'POST' and p_path ~ '^/v3/jobs/[0-9]{1,15}/submitting$') then
+  if p_path ~ '^/v3/(platforms(/status)?|submissions(/[0-9]{1,15}/[a-z-]+)?)$' or (p_method = 'POST' and p_path ~ '^/v3/jobs/[0-9]{1,15}/submitting$')
+      or (p_method = 'GET' and p_path ~ '^/v3/jobs/[0-9]{1,15}/pack$') then
     out := bridge_before_channels(p_token, 'GET', '/v3/doctor', '{}', '{}', null);  -- token, rate limit
     if out->>'status' <> '200' then return out; end if;
     select k.* into t from api_tokens k where k.token_hash = secret_hash(p_token) or k.id = (select s.token_id from access_tokens a
       join service_sessions s on s.id = a.session_id where a.token_hash = secret_hash(p_token));
     if p_path ~ '^/v3/jobs/' then
-      -- the job-level batch path: same two questions before its button, platform health and a used target
+      -- the job-level path: before its documents and before its button, the same two questions: platform health and a used target
       jid := split_part(p_path, '/', 4)::bigint;
-      select * into l from job_leases where id::text = p_body->>'lease_id' and job_id = jid and token_id = t.id and state = 'ACTIVE';
+      select * into l from job_leases where id::text = case when p_method = 'GET' then p_query->>'lease_id' else p_body->>'lease_id' end
+        and job_id = jid and token_id = t.id and state = 'ACTIVE';
       if found then
         select apply_url into url from job_postings where id = jid;
         select array_agg(b) into blockers from unnest(submission_blockers(jid, url, 'primary', l.dry_run)) b

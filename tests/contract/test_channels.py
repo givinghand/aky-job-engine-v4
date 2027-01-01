@@ -106,6 +106,24 @@ def test_one_platform_down_the_others_go_on(m, jobs):  # noqa: F811
     assert send(m, job, LINKEDIN)[0] == 200
 
 
+def test_the_job_level_path_asks_the_same_before_documents(m, jobs):  # noqa: F811
+    job = job_of(jobs)
+    jobs.execute("update applications set channel = 'BROWSER' where job_id = %s", (job["id"],))
+    jobs.commit()
+    send(m, job, job["apply_url"])  # already applied to this form on the ledger
+    revision = count(jobs, "select revision from job_postings where id = %s", job["id"])
+    status, lease = m.post(f"/v3/jobs/{job['id']}/claim", expected_revision=revision, operator_id="cloud")
+    assert status == 200, lease
+    q = {
+        "mode": "DRY_RUN",
+        "expected_revision": revision,
+        "lease_id": lease["lease_id"],
+        "fencing_token": lease["fencing_token"],
+    }
+    status, body = m.raw(m.token, "GET", f"/v3/jobs/{job['id']}/pack", q)
+    assert (status, body["error"]) == (409, "TARGET_ALREADY_USED")
+
+
 def test_a_session_lost_between_reservation_and_button(m, jobs):  # noqa: F811
     _, r = reserve(m, job_of(jobs), LINKEDIN)
     platform(m, "linkedin", "MFA_REQUIRED")
