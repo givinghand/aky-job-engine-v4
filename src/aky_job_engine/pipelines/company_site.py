@@ -85,6 +85,14 @@ def is_theirs(page: str, company: str, host: str) -> bool:
     return len("".join(own)) >= 5 and all(w in title.split() for w in own)
 
 
+EXCLUDED_LOCAL = re.compile(
+    r"^(no[-_.]?reply|do[-_.]?not[-_.]?reply|privacy|gdpr|kvkk|dpo|dataprotection|accessibility|"
+    r"accommodations?|inclusive|support|helpdesk|customerservice|customer[-_.]?service|"
+    r"press|media|pr|abuse|postmaster|webmaster|security|legal|billing|invoice)([._-]|\d|$)",
+    re.I,
+)
+
+
 def addresses(page: str, host: str) -> set[str]:
     raw = unquote(_text(page))
     raw = re.sub(r"\s*(\[at\]|\(at\)|\[@\]|\(@\))\s*", "@", raw, flags=re.I)
@@ -92,7 +100,9 @@ def addresses(page: str, host: str) -> set[str]:
     return {
         a.strip(".").lower()
         for a in ADDRESS.findall(raw)
-        if base in a.split("@")[1].lower() and not re.search(r"\.(png|jpe?g|svg|webp|gif)$", a, re.I)
+        if base in a.split("@")[1].lower()
+        and not EXCLUDED_LOCAL.search(a.split("@")[0])
+        and not re.search(r"\.(png|jpe?g|svg|webp|gif)$", a, re.I)
     }
 
 

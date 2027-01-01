@@ -111,18 +111,36 @@ def _search(conn: Conn, s: Settings, app: dict[str, Any]) -> None:
 
 
 SEEN_ON = {"alert:linkedin": "LinkedIn", "alert:kariyer.net": "kariyer.net"}
+_HR_ROLE_RE = re.compile(r"recruit|talent|hr|human resources|application mailbox|kariyer|ik|people", re.I)
+
+
+def outreach_tier(score: int) -> str:
+    """Professional outreach tier by match score: 90-100 full targeted, 80-89 HR/career desk only, <80 site only."""
+    if score >= 90:
+        return "TARGETED_FULL"
+    if score >= 80:
+        return "TARGETED_HR_ONLY"
+    return "SITE_ONLY"
 
 
 def write(app: dict[str, Any], contact: dict[str, Any]) -> tuple[str, str, list[str]]:
     title = compose.target_title(app["title"])
+    ref = str(app.get("external_id") or "").strip()
+    ref_tag = f" (Ref: {ref})" if ref and len(ref) <= 32 else ""
+    applied = app.get("state") == "APPLIED_CONFIRMED" or app.get("app_state") == "APPLIED_CONFIRMED"
     named = contact["person_name"] and contact["verification_status"] == "VERIFIED"
     place = SEEN_ON.get(app["source_id"])
     me = data("writing")["mail"]
     if re.search(r"[çğıöşüÇĞİÖŞÜ]|m[uü]hendis|uzman|m[uü]d[uü]r", app["title"]):
         where = {"LinkedIn": "LinkedIn'de", "kariyer.net": "kariyer.net'te"}.get(place or "", "kariyer sayfanızda")
+        intro = (
+            f"{where} yayımlanan {title}{ref_tag} ilanınıza başvurumu ilettim; özgeçmişimi ve ön yazımı ekte de paylaşıyorum."
+            if applied
+            else f"{where} yayımlanan {title}{ref_tag} ilanınız için özgeçmişimi ve ön yazımı ekte iletiyorum."
+        )
         body = (
             f"Merhaba{' ' + contact['person_name'] if named else ''},\n\n"
-            f"{where} yayımlanan {title} ilanınız için özgeçmişimi ve ön yazımı ekte iletiyorum.\n\n"
+            f"{intro}\n\n"
             f"{me['background_tr']}\n\n"
             "Bu konuyla siz ilgilenmiyorsanız mesajımı ilgili arkadaşınıza yönlendirebilirseniz sevinirim. "
             "Yazmamı istemezseniz kısa bir yanıt yeterli, tekrar yazmam.\n\n"
@@ -133,9 +151,14 @@ def write(app: dict[str, Any], contact: dict[str, Any]) -> tuple[str, str, list[
     pool = compose._ranked([f for f in compose.facts().values() if f.get("letter")], req, app["role_family"])
     first = pool[0]
     second = next(f for f in pool[1:] if f.get("employer") != first.get("employer"))
+    intro_en = (
+        f"I have submitted my application for the {title}{ref_tag} role at {app['company']}, published on {place or 'your careers page'}. "
+        if applied
+        else f"I am writing regarding the {title}{ref_tag} role at {app['company']}, published on {place or 'your careers page'}. "
+    )
     body = (
         f"Dear {contact['person_name'] if named else 'Hiring Team'},\n\n"
-        f"I am applying for the {title} role at {app['company']}, published on {place or 'your careers page'}. "
+        f"{intro_en}"
         "My CV, prepared for this role, and a cover letter are attached.\n\n"
         f"{first['letter']} {second['letter']}\n\n"
         f"{me['background_en']}\n\n"
@@ -148,9 +171,9 @@ def write(app: dict[str, Any], contact: dict[str, Any]) -> tuple[str, str, list[
 
 
 def prepare(conn: Conn, s: Settings) -> dict[str, int]:
-    counts = {"drafted": 0, "no_verified_contact": 0}
+    counts = {"drafted": 0, "no_verified_contact": 0, "below_outreach_tier": 0}
     rows = conn.execute(
-        """select a.*, j.title, j.description, j.external_id, j.url, j.source_id, c.legal_name as company, c.canonical_domain, s.role_family
+        """select a.*, j.title, j.description, j.external_id, j.url, j.source_id, c.legal_name as company, c.canonical_domain, s.role_family, s.total_score
            from applications a join job_postings j on j.id = a.job_id join companies c on c.id = a.company_id
            join lateral (select * from job_scores where job_id = j.id order by evaluated_at desc, id desc limit 1) s on true
            where a.dry_run = %s and a.state = 'APPLIED_CONFIRMED' and a.confirmation_source <> 'EMAIL_SENT' and not cv_by_email_refused(a.company_id)
@@ -164,7 +187,13 @@ def prepare(conn: Conn, s: Settings) -> dict[str, int]:
     for app in rows:
         if app["company_id"] in done:
             continue
+        tier = outreach_tier(int(app.get("total_score") or 0))
+        if tier == "SITE_ONLY":
+            counts["below_outreach_tier"] += 1
+            continue
         contacts = find_contacts(conn, s, app)
+        if tier == "TARGETED_HR_ONLY":
+            contacts = [c for c in contacts if _HR_ROLE_RE.search(str(c.get("role") or ""))]
         if not contacts:
             counts["no_verified_contact"] += 1
             continue

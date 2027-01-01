@@ -267,7 +267,7 @@ def run(conn: Conn) -> dict[str, int]:
            join sources s on s.id = j.source_id where j.status = 'NORMALIZED' order by j.id for update of j skip locked"""
     ).fetchall()
     scored, states, trail = [], [], []
-    from .channels import answer_lookup, fetch_fx_rates
+    from .channels import answer_lookup, competitive_salary_expectation, fetch_fx_rates
     from .channels import classify as channel_of
 
     now = version()
@@ -280,7 +280,10 @@ def run(conn: Conn) -> dict[str, int]:
         if j["possible_duplicate_of"]:
             s.flags.append("POSSIBLE_DUPLICATE")
         reasons = s.rejected or (["LOW_SCORE"] if s.status == "FILTERED_OUT" else [])
-        dims = json.dumps(s.dims | {"country": s.country} | fx_meta)
+        sal_answer = salary(s.country)
+        sal_target = competitive_salary_expectation(j["description"] or "", sal_answer, fx=fx)
+        target_meta: dict[str, Any] = {"salary_target": sal_target["formatted"]} if sal_target else {}
+        dims = json.dumps(s.dims | {"country": s.country} | fx_meta | target_meta)
         scored.append((j["id"], now, j["description_hash"], s.total, dims, s.family, reasons, s.flags))
         way = channel_of(j | {"description": j["description"] or ""})
         states.append((s.status, *way, j["id"]))

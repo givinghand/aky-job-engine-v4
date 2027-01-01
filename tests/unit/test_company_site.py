@@ -49,3 +49,41 @@ def test_a_job_named_in_the_query_is_kept_and_a_full_list_without_a_fitting_titl
     assert not _is_job_detail_url("https://a.example/job-openings/detail")
     assert _access_for_batch(Batch(listed=4, complete=True), "site") == ("OK", "")
     assert _access_for_batch(Batch(listed=4, complete=False), "site")[0] == "UNREAD"
+
+
+def test_excluded_non_recruiting_addresses_are_filtered():
+    html_page = (
+        "Contact careers@acme.example or hr@acme.example. "
+        "Do not send to noreply@acme.example, privacy@acme.example, kvkk@acme.example, "
+        "accessibility@acme.example, support@acme.example, or press@acme.example."
+    )
+    found = site.addresses(html_page, "www.acme.example")
+    assert found == {"careers@acme.example", "hr@acme.example"}
+
+
+def test_outreach_tiers_and_honest_application_wording():
+    from aky_job_engine.pipelines.outreach import outreach_tier, write
+
+    assert outreach_tier(95) == "TARGETED_FULL"
+    assert outreach_tier(90) == "TARGETED_FULL"
+    assert outreach_tier(85) == "TARGETED_HR_ONLY"
+    assert outreach_tier(80) == "TARGETED_HR_ONLY"
+    assert outreach_tier(79) == "SITE_ONLY"
+
+    base = {
+        "title": "Project Controls Manager",
+        "description": "EPC project controls, Primavera P6, cost control, earned value.",
+        "external_id": "REQ-404",
+        "company": "Acme EPC",
+        "source_id": "site:acme",
+        "role_family": "PROJECT_CONTROLS_PMO",
+    }
+    contact = {"person_name": "Jane Doe", "verification_status": "VERIFIED"}
+    _, body_applied, _ = write(base | {"state": "APPLIED_CONFIRMED"}, contact)
+    assert "submitted my application" in body_applied
+    assert "(Ref: REQ-404)" in body_applied
+
+    _, body_unapplied, _ = write(base | {"state": "DOCUMENTS_READY"}, contact)
+    assert "submitted my application" not in body_unapplied
+    assert "writing regarding" in body_unapplied
+    assert "(Ref: REQ-404)" in body_unapplied
