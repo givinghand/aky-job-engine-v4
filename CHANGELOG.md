@@ -1,5 +1,10 @@
 # Değişiklikler
 
+## Assisted applications
+
+- The owner applies with the Chrome extension (`extension/`, API `docs/ASSISTANT_API.md`). Unattended submission is off (`assisted: true` in `config/operations.yaml`).
+- Drafts are prepared before the application; one mail follows only a confirmed application and the owner's approval on the panel (migration 0025).
+
 ## 0.13.0 (2027-01-01): Windows Desktop operatör ve üretime hazırlık
 
 - `operators/cli.py --runtime local` artık doğrudan `LocalExecutor` ve güncel `BatchOperator` üzerinden çalışır; yerel işlemler Windows `msvcrt` (Linux'ta `fcntl`) süreç kilidiyle tekilleştirilir.

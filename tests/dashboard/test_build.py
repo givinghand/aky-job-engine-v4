@@ -71,5 +71,5 @@ def test_the_panel_writes_through_one_narrow_function_only():
     text = "".join(p.read_text(encoding="utf-8") for p in SOURCE if p.suffix == ".js")
     paths = set(re.findall(r"[\"`](/(?:auth|rest|storage)/v1/[\w/$-]*)", text))
     assert paths == {"/auth/v1/token", "/auth/v1/verify", "/auth/v1/user", "/auth/v1/logout",
-                     "/rest/v1/rpc/aky_dashboard", "/rest/v1/rpc/aky_owner", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
+                     "/rest/v1/rpc/aky_dashboard", "/rest/v1/rpc/aky_owner", "/rest/v1/rpc/aky_assistant", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
     assert "fetch(" not in text.replace("fetch(SUPABASE_URL + path", "").replace("fetch(e.request)", "")

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AKY V4 Assistant</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>AKY V4</h1>
+      <span id="mode-badge" class="badge">Bağlantı yok</span>
+    </div>
+    <button id="btn-settings-toggle" class="ghost" type="button">Ayarlar</button>
+  </header>
+
+  <main id="app">
+    <section id="panel-settings" class="card hidden">
+      <h2>Bağlantı ve Oturum</h2>
+      <label class="field">
+        <span>Supabase URL</span>
+        <input id="cfg-supabase-url" type="url" placeholder="https://xxxx.supabase.co" />
+      </label>
+      <label class="field">
+        <span>Publishable (Anon) Key</span>
+        <input id="cfg-publishable-key" type="text" placeholder="eyJ..." />
+      </label>
+      <label class="field">
+        <span>Bridge URL (opsiyonel)</span>
+        <input id="cfg-bridge-url" type="url" placeholder="https://xxxx.supabase.co/functions/v1/aky-bridge" />
+      </label>
+      <label class="check">
+        <input id="cfg-mock-mode" type="checkbox" />
+        <span>Mock / Test modu (çevrimdışı örnek veri)</span>
+      </label>
+      <div class="row">
+        <button id="btn-save-config" type="button">Ayarları Kaydet</button>
+      </div>
+      <hr />
+      <div id="auth-signed-out">
+        <label class="field">
+          <span>Dashboard Sahip E-postası</span>
+          <input id="auth-email" type="email" autocomplete="username" />
+        </label>
+        <label class="field">
+          <span>Parola</span>
+          <input id="auth-password" type="password" autocomplete="current-password" />
+        </label>
+        <button id="btn-sign-in" type="button">Giriş Yap</button>
+      </div>
+      <div id="auth-signed-in" class="hidden">
+        <p class="muted">Oturum açık: <strong id="auth-user-email"></strong></p>
+        <button id="btn-sign-out" class="danger" type="button">Çıkış Yap</button>
+      </div>
+      <p id="settings-status" class="status"></p>
+    </section>
+
+    <section class="card">
+      <div class="row between">
+        <h2>Aktif Sekme İlanı</h2>
+        <button id="btn-scan-tab" type="button">Sayfayı Oku</button>
+      </div>
+      <div id="page-job-box" class="muted">İlan sayfasını açıp "Sayfayı Oku" düğmesine basın.</div>
+      <div id="page-job-actions" class="row hidden">
+        <button id="btn-intake-job" type="button">Merkezi Sisteme Aktar</button>
+        <button id="btn-match-job" class="ghost" type="button">Eşleşen İlanı Bul</button>
+      </div>
+    </section>
+
+    <section id="panel-bundle" class="hidden">
+      <section class="card">
+        <div class="row between">
+          <div>
+            <h2 id="job-title">—</h2>
+            <p id="job-meta" class="muted">—</p>
+          </div>
+          <div class="score-pill">
+            <strong id="job-score">—</strong>
+            <small>puan</small>
+          </div>
+        </div>
+        <div id="job-tags" class="tags"></div>
+        <p id="job-research" class="muted"></p>
+      </section>
+
+      <section class="card">
+        <div class="row between">
+          <h2>V18 Belgeler</h2>
+          <button id="btn-prepare-pack" class="ghost hidden" type="button">Paketi Hazırla</button>
+        </div>
+        <div id="docs-box" class="stack"></div>
+      </section>
+
+      <section class="card">
+        <div class="row between">
+          <h2>Form Doldurma ve Cevaplar</h2>
+          <button id="btn-fill-form" type="button">Formu Doldur</button>
+        </div>
+        <p id="fill-status" class="status"></p>
+        <div id="answers-box" class="stack"></div>
+      </section>
+
+      <section class="card">
+        <h2>İletişim Hedefleri ve Taslaklar</h2>
+        <div id="contacts-box" class="stack"></div>
+        <div id="drafts-box" class="stack"></div>
+      </section>
+
+      <section class="card">
+        <h2>Başvuru Sonucu</h2>
+        <p id="receipt-banner" class="status"></p>
+        <label class="field">
+          <span>Durum</span>
+          <select id="result-status">
+            <option value="USER_CONFIRMED">USER_CONFIRMED (Başvuruyu tamamladım)</option>
+            <option value="RECEIPT_CONFIRMED">RECEIPT_CONFIRMED (Makbuz doğrulandı)</option>
+            <option value="SUBMITTED_UNVERIFIED">SUBMITTED_UNVERIFIED (Belirsiz gönderim)</option>
+            <option value="SKIPPED">SKIPPED (Atlandı)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Makbuz / Referans (varsa)</span>
+          <input id="result-receipt" type="text" placeholder="Örn: REQ-12345" />
+        </label>
+        <button id="btn-complete-app" class="primary" type="button">Başvuruyu Tamamladım</button>
+        <p id="result-status-msg" class="status"></p>
+      </section>
+    </section>
+  </main>
+
+  <script type="module" src="src/sidepanel.js"></script>
+</body>
+</html>
