@@ -9,7 +9,7 @@ const ERRORS = {
   NOT_WAITING_FOR_A_VERDICT: "Bu kayıt artık sonuç beklemiyor.", NOT_WAITING_FOR_A_NEW_LOOK: "Bu iş artık yeniden değerlendirme beklemiyor.",
   PLATFORM_DISABLED: "Bu platform kapatılmış; panelden açılamaz.", OFFLINE: "Sunucuya ulaşılamadı. Yeniden dene; işlem iki kez yapılmaz.",
 };
-const DONE = { QUEUED_AGAIN: "İş yeniden kuyrukta.", MORE_QUESTIONS: "Cevap kaydedildi, başka soru var.", HEALTHY: "Platform açıldı.", CONFIRMED: "Başvuru doğrulandı olarak kaydedildi.", NOT_SENT: "Gönderilmedi olarak kaydedildi." };
+const DONE = { SAVED: "Cevap merkezi cevap bankasına kaydedildi.", QUEUED_AGAIN: "İş yeniden kuyrukta.", MORE_QUESTIONS: "Cevap kaydedildi, başka soru var.", HEALTHY: "Platform açıldı.", CONFIRMED: "Başvuru doğrulandı olarak kaydedildi.", NOT_SENT: "Gönderilmedi olarak kaydedildi." };
 
 // A button or a small form. The request id stays the same until the step has worked, so a retry never does it twice.
 function step(api, { action, args, question, button, fields = [] }) {
@@ -41,7 +41,15 @@ const list = (rows, draw, none) => (rows.length ? h("ul", { class: "lines stack"
 export function actions(d, api) {
   if (!d) return [card("İşlem merkezi", empty("İşlem merkezi henüz veritabanında yok."))];
   const dry = d.mode === "DRY_RUN";
+  const missing = d.missing_answers ?? [], readiness = d.readiness ?? [];
   return [
+    card(`Eksik aday cevapları (${num(missing.length)})`, list(missing, (key) => [h("b", {}, label(key)),
+      step(api, { action: "answer_question", args: { key }, button: "Bankaya kaydet", question: `"${label(key)}" cevabı merkezi cevap bankasına kaydedilsin ve bundan sonraki başvurularda kullanılsın mı?`,
+        fields: field("Standart cevabın", h("textarea", { name: "answer", required: true, maxlength: 2000, rows: 2 })) })], "Eksik standart cevap yok."),
+      missing.length > 0 && note("Kaydettiğin cevap panelde bir daha gösterilmez ve operatöre yalnız adı gider.")),
+    card("Gerçek operasyon engelleri", list(readiness, (r) => [h("b", {}, label(r.motor)),
+      h("small", {}, r.ready ? "Hazır" : r.blockers.map(label).join(" · ")), h("small", {}, ["Son kontrol: ", when(r.at)])], "Henüz kontrol edilmedi. Bu durumda hiçbir motor gerçek gönderime hazır sayılmaz."),
+      note("Hazır olmayan motor gerçek gönderim yapmaz; diğer motorlar etkilenmez. Platform oturumunun operatörde kalıcı olduğu doğrulanmış değildir.")),
     card(`Form soruları (${num(d.questions.length)})`, list(d.questions, (q) => [h("p", {}, q.question), about(q),
       step(api, { action: "answer_question", args: { id: q.id }, button: "Cevabı kaydet", question: "Bu cevap bu başvuru için kaydedilsin ve iş yeniden kuyruğa alınsın mı?",
         fields: field("Cevabın", h("textarea", { name: "answer", required: true, maxlength: 2000, rows: 2 })) })], "Cevap bekleyen soru yok.")),

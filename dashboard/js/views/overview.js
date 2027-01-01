@@ -28,6 +28,7 @@ export default {
           h("div", {}, h("dt", {}, "Zamanlayıcı"), h("dd", {}, badge(d.mode.scheduler ? "ON" : "OFF"))),
           h("div", {}, h("dt", {}, "Son başarılı çalışma"), h("dd", {}, d.last_ok ? [label(d.last_ok.workflow), ", ", when(d.last_ok.at)] : "Yok")))),
       problems.length > 0 && card("Dikkat gerektirenler", h("ul", { class: "alerts" }, problems.map((p) => h("li", {}, badge("BLOCKED", label(p))))), note("Son denetim: ", when(d.health.at))),
+      d.safeguards && card("Canlıya geçiş", note(`Eksik aday cevabı: ${num(d.safeguards.missing_answers.length)}. Gerçek gönderime hazır motor: ${num(d.safeguards.readiness.filter((r) => r.ready && r.motor !== "cv_delete").length)}. `, h("a", { href: "#/mudahale" }, "Engelleri ve eksik cevapları aç"))),
       card("İlanlar", h("div", { class: "tiles" },
         tile("Toplam keşfedilen", d.jobs.total, "Mükerrerler hariç", "#/ilanlar"), tile("Yeni", d.jobs.new, "Son 24 saat", "#/ilanlar?days=1&sort=new"),
         tile("Uygun", d.jobs.fit, "Puanı 75 ve üstü", "#/ilanlar?status=SHORTLISTED"), tile("Elenen", d.jobs.out, "", "#/ilanlar?status=FILTERED_OUT"),

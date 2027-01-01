@@ -333,6 +333,19 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Jd'
+  /v3/jobs/{id}/channels:
+    get:
+      summary: The channels that the posting records of this opportunity name; no address when a channel is unclear
+      x-scope: read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: mode, in: query, required: true, schema: {type: string, enum: [DRY_RUN, LIVE]}}
+      responses:
+        '200': {description: "job_id, opportunity_id, company, title, channels[] of channel_key, url, ambiguous, blockers"}
+        '401': {$ref: '#/components/responses/E401'}
+        '403': {$ref: '#/components/responses/E403'}
+        '404': {$ref: '#/components/responses/E404'}
+        '503': {$ref: '#/components/responses/E503'}
   /v3/jobs/{id}/pack:
     get:
       summary: Links valid for five minutes
@@ -1485,6 +1498,10 @@ components:
       - fencing_token
       - reason
       properties:
+        code:
+          type: string
+          pattern: '^[A-Za-z0-9_/]{2,80}$'
+          description: why the job is given back; used to judge repeated failures
         mode:
           type: string
           enum:

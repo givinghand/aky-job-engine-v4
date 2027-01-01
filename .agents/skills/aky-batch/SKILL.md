@@ -56,7 +56,9 @@ Read the last JSON and act on `state` and `code`:
 
 Single steps, if needed: `intake-batch --postings <folder>`, `flow`, `request-docs --job-id N`, `deliver --job-id N`,
 `go` (applications only), and for one more channel of one opportunity
-`apply-channel --job-id N --url <form address> --company "<name on the form>" --title "<position on the form>"`.
+`apply-channel --job-id N [--channel <name>]`. The address comes from the posting records; you never type or build one.
+Refusals (`CHOOSE_A_CHANNEL`, `CHANNEL_NOT_ON_RECORD`, `AMBIGUOUS_TARGET`, `NO_OPEN_CHANNEL`): report and go on. A channel
+that is missing is handed in as its own posting record first (section 1).
 
 If your quota or time ends in between, nothing is lost. The next start of the same command goes on.
 

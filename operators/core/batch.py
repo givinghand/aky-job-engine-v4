@@ -74,7 +74,9 @@ class BatchBridge(Protocol):
         source: str | None = None,
         application_id: int | None = None,
     ) -> dict[str, Any]: ...
-    def release(self, job_id: int, lease_id: str, fencing_token: int, *, reason: str) -> dict[str, Any]: ...
+    def release(
+        self, job_id: int, lease_id: str, fencing_token: int, *, reason: str, code: str | None = None
+    ) -> dict[str, Any]: ...
 
 
 class _Stop(Exception):
@@ -261,6 +263,7 @@ class BatchOperator:
                     lease.lease_id,
                     lease.fencing_token,
                     reason="UNCERTAIN" if pressed else "STOPPED_BEFORE_SUBMIT",
+                    code=code,
                 )
             except BridgeError as second:  # the lease ends by itself, and the bridge draws the same conclusion
                 code = f"{code}/{second.code}"
@@ -314,7 +317,7 @@ class BatchOperator:
     ) -> tuple[str, str, str]:
         job, held = lease.job_id, (lease.job_id, lease.lease_id, lease.fencing_token)
         if lease.work != "READY_TO_APPLY":
-            self.bridge.release(*held, reason="NOT_STARTED")
+            self.bridge.release(*held, reason="NOT_STARTED", code=f"WORK_{lease.work}")
             deferred_cv_jobs.add(job)
             return "RETRY_LATER", f"WORK_{lease.work}", ""
 
@@ -335,7 +338,7 @@ class BatchOperator:
             pack, pdfs = self._fetch_verified_pack(job, lease)
         except BridgeConflictError as exc:
             if exc.code in DEFERRED_PACK_CODES:
-                self.bridge.release(*held, reason="NOT_STARTED")
+                self.bridge.release(*held, reason="NOT_STARTED", code=f"WORK_{exc.code}")
                 deferred_cv_jobs.add(job)
                 return "RETRY_LATER", "CV_NOT_READY_DEFERRED", exc.code
             if exc.code.startswith("PLATFORM_"):  # another run or operator met a wall there: nothing is tried

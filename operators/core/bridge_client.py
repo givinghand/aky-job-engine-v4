@@ -14,6 +14,7 @@ Rules enforced (docs/BRIDGE.md & docs/LOCAL_AGENT.md):
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -403,6 +404,10 @@ class OperatorBridgeClient:
         """POST /v3/platforms/status — a wall or a recovery, seen by this operator."""
         return self._write("/v3/platforms/status", platform=platform, status=status)
 
+    def job_channels(self, job_id: int) -> dict[str, Any]:
+        """GET /v3/jobs/{id}/channels — the channels that the posting records of this opportunity name."""
+        return self._request("GET", f"/v3/jobs/{job_id}/channels", params={"mode": self.config.mode.value})
+
     def reserve_submission(
         self, job_id: int, target_url: str, company: str, title: str, channel_key: str
     ) -> dict[str, Any]:
@@ -633,6 +638,7 @@ class OperatorBridgeClient:
         fencing_token: int,
         *,
         reason: str,
+        code: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         """POST /v3/jobs/{id}/release — return lease (UNCERTAIN routes to human reconciliation)."""
@@ -645,4 +651,6 @@ class OperatorBridgeClient:
             "fencing_token": fencing_token,
             "reason": reason,
         }
+        if code:  # a code only, so that repeated failures can be told apart
+            body["code"] = re.sub(r"[^A-Za-z0-9_/]", "_", code)[:80]
         return self._request("POST", f"/v3/jobs/{job_id}/release", json_body=body, idempotency_key=idempotency_key)

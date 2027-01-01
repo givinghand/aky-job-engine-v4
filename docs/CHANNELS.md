@@ -45,6 +45,14 @@ Giriş yapıldıktan sonra sahibi panelde **Müdahaleyi tamamladım** der (ya da
 
 Operatör komutları: `apply-channel`, `platforms`.
 
+## Canlıya geçiş güvenceleri (0021)
+
+- **İki dünya:** platform sağlığı `platform_health_worlds` içinde DRY_RUN ve LIVE için ayrı satırlardadır. `platform_health` görünümü köprünün bulunduğu dünyayı gösterir. `DISABLED` iki dünyada da geçerlidir.
+- **Kayıttan kanal:** `GET /v3/jobs/{id}/channels?mode=` fırsatın kendi ilan kayıtlarındaki kanalları verir. Bir kanalda birden çok farklı hedef varsa adres verilmez (`AMBIGUOUS_TARGET`). `apply-channel --job-id N [--channel ad]` yalnız bu adresi kullanır.
+- **Üç başarısız deneme:** `release` gövdesindeki `code` saklanır. Geçici hata (ağ, yoğun servis, kapanan makine) 24 saat sonra bir kez daha denenir. Diğerleri ya da bir hafta içindeki tekrarı `GATE_REPEATED_FAILURE` ile sana devredilir; panelden yeniden kuyruğa alınır.
+- **Cevap bankası:** panelde verilen standart cevaplar `answer_bank` tablosundadır; profil dosyasındaki cevap varsa o geçerlidir. Operatör ve panel yalnız cevabın adını görür. Puanlama henüz yalnız profil dosyasını okur.
+- **LIVE hazırlığı:** `pipelines/readiness.py` gönderim yapan her motor için eksikleri yazar (`live_readiness`). Hazır olmayan motor gerçek gönderim yapmaz; LIVE'da tarayıcı hazır değilse köprü belge vermez (`NOT_LIVE_READY`). İşlemler: `live-readiness`, `safeguards-check` (uydurma kayıtlarla, geri alınan tek işlem içinde).
+
 ## Todoist
 
 Platform görevi tektir, metni bekleyen iş sayısıyla güncellenir, sorun çözülünce kapatılır. Bitiş saati `config/policy.yaml` → `intervention_hours` (motor takvimini okumaz). Hesap kısıtlaması en yüksek önceliktedir, günlük sınıra ve Pazar kuralına takılmaz. DRY_RUN'da gerçek Todoist'e yazılmaz.

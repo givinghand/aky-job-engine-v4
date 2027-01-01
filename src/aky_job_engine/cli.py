@@ -154,11 +154,12 @@ def _discover(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, An
 def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import Gmail, configured
     from .adapters.storage import storage
-    from .pipelines import channels, digest, manual, packs, reconcile, submit
+    from .pipelines import channels, digest, manual, packs, readiness, reconcile, submit
     from .state import motors
 
     work = _work(conn, s, a)
     out: dict[str, Any] = {"reconcile": reconcile.run(conn, s), "answers": channels.sync_answers(conn)}
+    out["live_readiness"] = readiness.record(conn, s, ("api_submission", "browser"))
     for m in ("scoring", "cv"):
         out[m] = motors.run(conn, s, m, work[m])
     out["cv_recovery"] = packs.recover(conn, s, storage(s))
@@ -224,11 +225,12 @@ def _cv(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
 
 def _outreach(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import configured, mailer
-    from .pipelines import manual, reconcile
+    from .pipelines import manual, readiness, reconcile
     from .state import motors
 
     mail = mailer(s) if s.dry_run or configured() else None
     out: dict[str, Any] = {"reconcile": reconcile.run(conn, s, mail)}
+    out["live_readiness"] = readiness.record(conn, s, ("outreach",))
     out["outreach"] = motors.run(conn, s, "outreach", _work(conn, s, a)["outreach"])
     out["todoist"] = manual.sync(conn, s)
     return motors.raise_failed(out)
@@ -249,6 +251,24 @@ def _inbox(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
 
     out = {"inbox": motors.run(conn, s, "inbox", _work(conn, s, a)["inbox"])}
     return motors.raise_failed(out | {"todoist": manual.sync(conn, s)})
+
+
+def _live_readiness(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    """Codes only. Changes no switch."""
+    from .pipelines import channels, readiness
+
+    channels.sync_answers(conn)
+    return {"dry_run": s.dry_run, "missing": readiness.record(conn, s)}
+
+
+def _safeguards_check(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .pipelines import safeguards_check
+
+    out = safeguards_check.run(conn)
+    if out["failed"]:
+        print(json.dumps(out))
+        raise RuntimeError("SAFEGUARDS_CHECK_FAILED")
+    return out
 
 
 def _alert_shapes(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -692,6 +712,8 @@ def parser() -> argparse.ArgumentParser:
     cmd("bridge-batch-test", _bridge_test)
     cmd("bridge-chain-test", _bridge_test)
     cmd("counters", _counters)
+    cmd("live-readiness", _live_readiness)
+    cmd("safeguards-check", _safeguards_check)
     c = cmd("dashboard", _dashboard)
     c.add_argument("action", choices=["invite", "revoke", "check"])
     c.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
@@ -740,7 +762,7 @@ UNGUARDED = {
     "restore",
 }
 # Commands that never look at the candidate's texts, so they run without fetching the private profile.
-NO_PROFILE = {"motor-status", "backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "bridge-batch-test", "counters", "dashboard",
+NO_PROFILE = {"motor-status", "backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "bridge-batch-test", "counters", "dashboard", "safeguards-check",
               "init-storage", "upload-profile", "stop", "resume", "receipt", "not-submitted", "set-domain"}  # fmt: skip
 
 

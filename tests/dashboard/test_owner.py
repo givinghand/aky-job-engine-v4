@@ -111,7 +111,7 @@ def test_the_owner_on_a_phone(project, panel, tab):  # noqa: F811
     page.get_by_role("button", name="Müdahaleyi tamamladım").click()
     page.get_by_text("Müdahale bekleyen platform yok.").wait_for()
     assert status_of(project) == "HEALTHY"
-    page.get_by_label("Cevabın").fill("Yes")
+    page.get_by_label("Cevabın", exact=True).fill("Yes")
     page.get_by_role("button", name="Cevabı kaydet").click()
     page.get_by_text("Cevap bekleyen soru yok.").wait_for()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

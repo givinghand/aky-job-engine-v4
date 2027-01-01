@@ -55,7 +55,7 @@ Operatör yalnız onaylı cevapların adlarını bilir, metinlerini görmez. Zor
 
 ## CV temizleme
 
-Kurallar, süreler ve işlemler [CV_LIFECYCLE.md](CV_LIFECYCLE.md) içindedir. DRY_RUN açıkken hiçbir dosya silinmez.
+Kurallar, süreler ve işlemler [CV_LIFECYCLE.md](CV_LIFECYCLE.md) içindedir. Dosya silmek ayrıca `CV_CLEANUP_DELETE=true` onayını ister; DRY_RUN açıkken hiçbir dosya silinmez.
 
 ## İki keşif kanalı
 

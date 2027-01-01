@@ -24,6 +24,34 @@ def _files(data: dict[str, Any]) -> tuple[PackFile, ...]:
     )
 
 
+def from_records(bridge: OperatorBridgeClient, job_id: int, channel: str | None = None) -> dict[str, Any]:
+    """Channel and form address out of the posting records. Never a guessed or built address: no record, or more than
+    one target on the channel, means no attempt."""
+    try:
+        seen = bridge.job_channels(job_id)
+    except BridgeError as exc:
+        return {"refused": exc.code, "channels": []}
+    offered = {str(c["channel_key"]): c for c in seen["channels"]}
+    names = sorted(offered)
+    if channel is None:
+        usable = [k for k, c in offered.items() if not c["blockers"]]
+        if len(usable) != 1:
+            code = "CHOOSE_A_CHANNEL" if usable else "NO_OPEN_CHANNEL"
+            return {"refused": code, "channels": names}
+        channel = usable[0]
+    entry = offered.get(channel)
+    if entry is None:
+        return {"refused": "CHANNEL_NOT_ON_RECORD", "channels": names}
+    if entry["ambiguous"] or not entry["url"]:
+        return {"refused": "AMBIGUOUS_TARGET", "channels": names}
+    return {
+        "target_url": str(entry["url"]),
+        "company": str(seen["company"]),
+        "title": str(seen["title"]),
+        "channels": names,
+    }
+
+
 def apply_on_channel(
     bridge: OperatorBridgeClient, submitter: PortalSubmitter, *, job_id: int, target_url: str, company: str, title: str
 ) -> dict[str, Any]:

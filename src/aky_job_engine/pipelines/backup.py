@@ -92,7 +92,13 @@ def restore(conn: Conn, content: dict[str, Any]) -> dict[str, int]:
     conn.execute("delete from aky.schedule_config")
     conn.execute("delete from aky.motors")
     conn.execute("delete from aky.cv_retention")
-    conn.execute("delete from aky.platform_health")
+    if "platform_health" in content["tables"]:  # a backup from before the two worlds: its rows are simulation state
+        content["tables"]["platform_health_worlds"] = content["tables"].pop("platform_health")
+        content["tables"]["platform_health_worlds"] = [
+            json.dumps(json.loads(r) | {"dry_run": True}) for r in content["tables"]["platform_health_worlds"]
+        ]
+    if "platform_health_worlds" in content["tables"]:
+        conn.execute("delete from aky.platform_health_worlds")
     counts = {}
     # The guard checks live transitions; restored rows were checked when they were written.
     conn.execute("alter table aky.outreach disable trigger outreach_guard")

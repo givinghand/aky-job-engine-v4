@@ -44,7 +44,7 @@ class World:
     def __init__(self, conn, settings):
         self.conn, self.store, self.mail = conn, storage(settings), Mailbox()
         self.dry = dataclasses.replace(settings, candidate_email="me@example.invalid", candidate_phone="+90 000")
-        self.real = dataclasses.replace(self.dry, dry_run=False)
+        self.real = dataclasses.replace(self.dry, dry_run=False, cv_delete=True)
         self.apps = [r["id"] for r in conn.execute("select id from applications order by id").fetchall()]
 
     def run(self, s=None):

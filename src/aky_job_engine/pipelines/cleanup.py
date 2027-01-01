@@ -1,6 +1,7 @@
 """The end of a CV pack: archive copy, waiting time, deletion, and what the bucket holds.
 
-Who may go is decided in one place, the view `cv_packs`. In DRY_RUN the motor names what it would delete and deletes nothing.
+Who may go is decided in one place, the view `cv_packs`. Files are deleted only with CV_CLEANUP_DELETE on, which is its own
+approval, and never in DRY_RUN; otherwise the motor names what it would delete and deletes nothing.
 Only generated files under jobs/<job>/v<version>/ can ever be touched. The V18 master, the profile and the backups live
 elsewhere, and every record stays.
 """
@@ -116,7 +117,8 @@ def run(conn: Conn, s: Settings, store: Storage, limit: int = 100, mail: Mail | 
     for r in rows:
         due["by_policy"][r["policy"].lower()] = due["by_policy"].get(r["policy"].lower(), 0) + 1
     deleted, errors = {"packs": 0, "files": 0, "bytes": 0}, 0
-    for r in [] if s.dry_run else rows:
+    delete = s.cv_delete and not s.dry_run
+    for r in rows if delete else []:
         try:
             files, size = _delete(conn, store, r["variant_id"])
             conn.commit()
@@ -132,7 +134,7 @@ def run(conn: Conn, s: Settings, store: Storage, limit: int = 100, mail: Mail | 
     if errors:
         raise RuntimeError("CLEANUP_INCOMPLETE")
     return {
-        "mode": "WOULD_DELETE" if s.dry_run else "DELETE",
+        "mode": "DELETE" if delete else "WOULD_DELETE",
         "due": due,
         "deleted": deleted,
         "archive": archived,

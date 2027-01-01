@@ -129,8 +129,10 @@ class RehearsalBridge:
         self._end(job_id, outcome)
         return {}
 
-    def release(self, job_id: int, lease_id: str, fencing_token: int, *, reason: str) -> dict[str, Any]:
-        del fencing_token
+    def release(
+        self, job_id: int, lease_id: str, fencing_token: int, *, reason: str, code: str | None = None
+    ) -> dict[str, Any]:
+        del fencing_token, code
         self._held(job_id, lease_id)
         self._end(job_id, "UNCERTAIN" if reason == "UNCERTAIN" else None)
         return {}
