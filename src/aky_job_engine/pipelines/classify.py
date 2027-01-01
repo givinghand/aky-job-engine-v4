@@ -14,7 +14,7 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-11"
+VERSION = "rules-12"
 AUTHORIZATION = "work_authorization_outside_turkiye"
 SALARY = "salary_expectation"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
@@ -150,6 +150,7 @@ def score(
     workplace: str | None,
     authorization: Callable[..., str | None] | None = None,
     salary: Callable[..., str | None] | None = None,
+    fx: Any = None,
 ) -> Score:
     """`authorization` and `salary` look candidate answers up by country (private file and central answer bank)."""
     from .channels import interpret_work_authorization, posting_salary_below_floor
@@ -185,7 +186,7 @@ def score(
     if no_visa and s.country not in (None, "TR") and auth_status != "AUTHORIZED":
         s.rejected.append("NO_WORK_AUTHORIZATION_PATH")
     salary_answer = salary(s.country) if salary else data("approved_answer_bank").get(SALARY)
-    if posting_salary_below_floor(text, salary_answer):
+    if posting_salary_below_floor(text, salary_answer, fx=fx):
         s.rejected.append("BELOW_SALARY_FLOOR")
     if _has_hard_match(_cfg("language_requirement"), f"{title}\n{text}"):
         s.flags.append("LANGUAGE_REQUIREMENT")
@@ -266,18 +267,20 @@ def run(conn: Conn) -> dict[str, int]:
            join sources s on s.id = j.source_id where j.status = 'NORMALIZED' order by j.id for update of j skip locked"""
     ).fetchall()
     scored, states, trail = [], [], []
-    from .channels import answer_lookup
+    from .channels import answer_lookup, fetch_fx_rates
     from .channels import classify as channel_of
 
     now = version()
     authorization = answer_lookup(conn, AUTHORIZATION)
     salary = answer_lookup(conn, SALARY)
+    fx = fetch_fx_rates() if rows else None
+    fx_meta: dict[str, Any] = {"fx_date": fx.date, "fx_source": fx.source} if fx else {}
     for j in rows:
-        s = score(j["title"], j["description"] or "", j["location"], j["workplace_type"], authorization, salary)
+        s = score(j["title"], j["description"] or "", j["location"], j["workplace_type"], authorization, salary, fx=fx)
         if j["possible_duplicate_of"]:
             s.flags.append("POSSIBLE_DUPLICATE")
         reasons = s.rejected or (["LOW_SCORE"] if s.status == "FILTERED_OUT" else [])
-        dims = json.dumps(s.dims | {"country": s.country})
+        dims = json.dumps(s.dims | {"country": s.country} | fx_meta)
         scored.append((j["id"], now, j["description_hash"], s.total, dims, s.family, reasons, s.flags))
         way = channel_of(j | {"description": j["description"] or ""})
         states.append((s.status, *way, j["id"]))

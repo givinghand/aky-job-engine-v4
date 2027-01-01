@@ -265,10 +265,10 @@ def run(conn: Conn, s: Settings, limit: int = 15, store: Storage | None = None) 
     seed_facts(conn)
     reopen_stale(conn, s.dry_run)
     # Also covers the first live run: jobs that so far only have a simulated application.
-    # Türkiye first, then the best score, and only the few best postings of one company.
+    # Direct API/email-channel postings first, then Türkiye, then the best score, and only the few best postings of one company.
     for r in conn.execute(
-        """select id from (select j.id, sc.total_score, sc.country,
-             row_number() over (partition by j.company_id order by (sc.country = 'TR') desc nulls last, sc.total_score desc, j.id)
+        """select id from (select j.id, j.channel, sc.total_score, sc.country,
+             row_number() over (partition by j.company_id order by (j.channel = 'API') desc, (sc.country = 'TR') desc nulls last, sc.total_score desc, j.id)
              + (select count(*) from applications a where a.company_id = j.company_id and a.dry_run = %(d)s
                 and a.state <> 'CLOSED' and a.created_at > now() - interval '30 days') as place
            from job_postings j join lateral (select total_score, dimensions->>'country' as country from job_scores
@@ -276,7 +276,7 @@ def run(conn: Conn, s: Settings, limit: int = 15, store: Storage | None = None) 
            where j.status = 'SHORTLISTED' and j.duplicate_of is null
              and length(coalesce(j.description, '')) >= %(t)s
              and not exists (select 1 from applications a where a.job_id = j.id and a.dry_run = %(d)s)) x
-           where place <= %(cap)s order by (country = 'TR') desc nulls last, total_score desc, id""",
+           where place <= %(cap)s order by (channel = 'API') desc, (country = 'TR') desc nulls last, total_score desc, id""",
         {"d": s.dry_run, "t": FULL_TEXT, "cap": config("send_limits")["applications_per_company_per_30_days"]},
     ).fetchall():
         enqueue(conn, "tailor", r["id"])

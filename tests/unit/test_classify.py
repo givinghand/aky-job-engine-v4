@@ -232,3 +232,42 @@ def test_salary_floor_screening_respects_country_basis_and_period():
         "BELOW_SALARY_FLOOR"
         not in score("Project Controls Manager", annual_ok, "Berlin, Germany", "hybrid", salary=floors).rejected
     )
+
+
+def test_fx_cross_currency_salary_screening():
+    from aky_job_engine.pipelines.channels import FxSnapshot
+
+    fx = FxSnapshot(
+        base="USD", date="2027-01-01", source="ECB/frankfurter.app", rates={"USD": 1.0, "EUR": 0.9, "TRY": 35.0}
+    )
+    floors = lambda c=None: "Minimum 2000 USD/month net" if c == "TR" else "Minimum 3500 USD/month net"  # noqa: E731
+
+    # 2,700 EUR/mo net = 3,000 USD/mo net < 3,500 USD/mo international floor -> rejected with FX.
+    eu_low = BODY + " Salary: 2,200 - 2,700 EUR per month net."
+    assert (
+        "BELOW_SALARY_FLOOR"
+        not in score("Project Controls Manager", eu_low, "Berlin, Germany", "hybrid", salary=floors).rejected
+    )
+    assert (
+        "BELOW_SALARY_FLOOR"
+        in score("Project Controls Manager", eu_low, "Berlin, Germany", "hybrid", salary=floors, fx=fx).rejected
+    )
+
+    # Gross EUR is NEVER compared against a net USD floor even with FX.
+    eu_gross = BODY + " Salary: 2,200 - 2,700 EUR per month gross."
+    assert (
+        "BELOW_SALARY_FLOOR"
+        not in score("Project Controls Manager", eu_gross, "Berlin, Germany", "hybrid", salary=floors, fx=fx).rejected
+    )
+
+    # 52,500 TRY/mo net = 1,500 USD/mo net < 2,000 USD/mo TR floor -> rejected; 87,500 TRY = 2,500 USD -> passes.
+    tr_low = BODY + " Aylık net ücret: 45.000 - 52.500 TL."
+    tr_ok = BODY + " Aylık net ücret: 75.000 - 87.500 TL."
+    assert (
+        "BELOW_SALARY_FLOOR"
+        in score("Project Controls Manager", tr_low, "Istanbul, Türkiye", "hybrid", salary=floors, fx=fx).rejected
+    )
+    assert (
+        "BELOW_SALARY_FLOOR"
+        not in score("Project Controls Manager", tr_ok, "Istanbul, Türkiye", "hybrid", salary=floors, fx=fx).rejected
+    )

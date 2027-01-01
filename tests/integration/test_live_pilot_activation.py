@@ -220,3 +220,48 @@ def test_routine_manual_applications_stay_off_todoist_while_critical_tasks_sync(
     conn.commit()
     assert manual.sync(conn, settings, api) == 1
     assert len(api.created) == 1
+
+
+def test_email_channel_prioritized_in_cv_queue_and_non_application_emails_ignored(conn, settings):
+    from aky_job_engine.pipelines.fulltext import apply_address
+
+    assert apply_address("Please send your CV to bewerbung@demo-epc.de") == "bewerbung@demo-epc.de"
+    assert apply_address("Contact inclusiverecruitment@demo.example for inclusive hiring") is None
+    assert apply_address("Placeholder defaultuser@test.com in footer") is None
+
+    # Create a higher-scoring MANUAL job first and a lower-scoring API (email) job second.
+    manual_job = intake.add(
+        conn,
+        "Project Controls Manager",
+        "Manual Corp",
+        "https://manual-corp.example/1",
+        "Kadıköy, Istanbul, Türkiye",
+        POSTING + " Hybrid office dashboard reporting.",
+        "owner",
+    )
+    email_job = intake.add(
+        conn,
+        "Contracts Manager",
+        "Email EPC",
+        "https://email-epc.example/1",
+        "Ankara, Türkiye",
+        POSTING + " Send your CV to careers@email-epc.example.",
+        "owner",
+    )
+    # Clear manual intake pre-enqueues so tailor.run() enqueues both in its own priority order.
+    conn.execute("delete from work_queue")
+    conn.commit()
+    # With limit=1, the API/email-channel job must be tailored first ahead of the MANUAL job.
+    assert tailor.run(conn, settings, limit=1)["cv_built"] == 1
+    built = db.scalar(conn, "select job_id from applications order by id limit 1")
+    assert built == email_job and built != manual_job
+
+
+def test_migration_0024_rollback_and_reapply(conn):
+    from aky_job_engine.settings import ROOT, Settings
+
+    conn.execute((ROOT / "supabase/rollback/0024_dashboard_salary_display.sql").read_text())
+    conn.commit()
+    assert not db.scalar(conn, "select to_regprocedure('aky.panel_salary_expectation(text,text)')")
+    assert db.scalar(conn, "select has_function_privilege('aky_dashboard', 'aky.panel_job(bigint)', 'execute')")
+    assert db.migrate(Settings(database_url=conn.info.dsn)) == ["0024_dashboard_salary_display"]
