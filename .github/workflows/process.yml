@@ -1,7 +1,7 @@
 name: Score, tailor, submit
 on:
   schedule:
-    - cron: '23 4,9,14,19 * * *' # UTC; Istanbul is UTC+3 all year
+    - cron: '23 4,8,9,14,19 * * *' # UTC; Istanbul is UTC+3 all year
   workflow_dispatch:
     inputs:
       slot:

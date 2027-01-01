@@ -113,8 +113,11 @@ export function act(name, args = {}, request = null) {
 export async function fileLink(path) {
   if (!/^jobs\/\d+\/v\d+\/[A-Za-z0-9_]+\.(pdf|docx)$/.test(path)) throw new ApiError("BAD_PATH");
   const { signedURL } = await withSession("POST", `/storage/v1/object/sign/aky-private/${path}`, { expiresIn: LINK_SECONDS });
-  return SUPABASE_URL + "/storage/v1" + signedURL;
+  return SUPABASE_URL + "/storage/v1" + signedURL + "&download=" + encodeURIComponent(path.split("/").pop());
 }
+
+// The list of the day; {notify} switches the one daily notice.
+export const daily = (args = {}) => withSession("POST", "/rest/v1/rpc/aky_daily", { p_args: args });
 
 // The same door the Chrome extension uses (docs/ASSISTANT_API.md).
 export async function assist(method, path, body = {}) {

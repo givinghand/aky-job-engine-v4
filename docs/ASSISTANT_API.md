@@ -30,6 +30,7 @@ GET sorgu parametreleri de `p_body` içinde verilir.
 |---|---|---|
 | `GET /v4/assistant/jobs` | `q, source, country, min_score, preparation_status, application_status, limit (≤50), offset` (hepsi isteğe bağlı) | `{total, items:[Job]}` |
 | `GET /v4/assistant/jobs/{job_id}` | | `Job` ve `description` |
+| `GET /v4/assistant/match` | `url` | `{job_id}` veya `{job_id: null}`; izleme parametreleri ve bağlantı biçimi fark etmez |
 | `POST /v4/assistant/intake` | `url, title, employer` zorunlu; `apply_url, location, full_text, source, requisition_id` | `{state: "KNOWN", job_id}` veya `{state: "ACCEPTED", intake_id}` |
 | `POST /v4/assistant/jobs/{job_id}/prepare` | | `{state: "QUEUED" \| "READY"}` |
 | `GET /v4/assistant/jobs/{job_id}/documents` | | `{cv_revision, documents:[{kind, name, bucket, path, sha256}]}` |

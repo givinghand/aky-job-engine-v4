@@ -7,7 +7,7 @@ import {
   getJobBundle,
   getSession,
   intakeJob,
-  listJobs,
+  matchJob,
   prepareJob,
   saveConfig,
   signIn,
@@ -234,18 +234,13 @@ function renderBundle(bundle) {
 }
 
 async function matchCurrentJob() {
-  const jobs = await listJobs(state.extractedJob?.title || "");
-  const pageUrl = (state.extractedJob?.url || "").split("?")[0].toLowerCase();
-  const hit =
-    jobs.find((j) => (j.url || "").toLowerCase().includes(pageUrl) && pageUrl) ||
-    jobs.find((j) => state.extractedJob?.title && (j.title || "").toLowerCase() === state.extractedJob.title.toLowerCase()) ||
-    jobs[0];
-  if (!hit) {
-    setStatus("fill-status", "Merkezi sistemde eşleşen ilan bulunamadı. 'Merkezi Sisteme Aktar' kullanabilirsiniz.", true);
+  const url = state.extractedJob?.url || "";
+  const id = url ? await matchJob(url) : null;
+  if (!id) {
+    setStatus("fill-status", "Bu bağlantı merkezi sistemde yok. 'Merkezi Sisteme Aktar' kullanabilirsiniz.", true);
     return;
   }
-  const bundle = await getJobBundle(hit.job_id);
-  renderBundle(bundle);
+  renderBundle(await getJobBundle(id));
 }
 
 // Event bindings

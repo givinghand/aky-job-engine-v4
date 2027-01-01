@@ -39,6 +39,7 @@ def test_contract_and_field_matcher_via_node():
 
     assert.equal(ENDPOINTS.jobs(), "/v4/assistant/jobs");
     assert.equal(ENDPOINTS.intake(), "/v4/assistant/intake");
+    assert.equal(ENDPOINTS.match(), "/v4/assistant/match");
     assert.equal(ENDPOINTS.job(42), "/v4/assistant/jobs/42");
     assert.equal(ENDPOINTS.prepare(42), "/v4/assistant/jobs/42/prepare");
     assert.equal(ENDPOINTS.documents(42), "/v4/assistant/jobs/42/documents");

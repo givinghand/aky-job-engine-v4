@@ -92,6 +92,8 @@ def restore(conn: Conn, content: dict[str, Any]) -> dict[str, int]:
     conn.execute("delete from aky.schedule_config")
     conn.execute("delete from aky.motors")
     conn.execute("delete from aky.cv_retention")
+    if "daily_settings" in content["tables"]:
+        conn.execute("delete from aky.daily_settings")
     if "platform_health" in content["tables"]:  # a backup from before the two worlds: its rows are simulation state
         content["tables"]["platform_health_worlds"] = content["tables"].pop("platform_health")
         content["tables"]["platform_health_worlds"] = [
