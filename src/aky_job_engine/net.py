@@ -18,14 +18,17 @@ class SourceError(RuntimeError):
     pass
 
 
+def allowed_host(host: str) -> bool:
+    reg = config("source_registry")
+    # A suffix stands for "one board per company": <company>.recruitee.com and the like.
+    return host in reg["allowed_hosts"] or any(
+        host.endswith(s) and re.fullmatch(r"[a-z0-9-]+", host.removesuffix(s)) for s in reg.get("allowed_suffixes", [])
+    )
+
+
 def check_url(url: str) -> str:
     parts = urlsplit(url)
-    if (
-        parts.scheme != "https"
-        or parts.hostname not in config("source_registry")["allowed_hosts"]
-        or parts.port
-        or parts.username
-    ):
+    if parts.scheme != "https" or not allowed_host(parts.hostname or "") or parts.port or parts.username:
         raise SourceError("HOST_NOT_ALLOWED")
     return url
 

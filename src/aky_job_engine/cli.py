@@ -248,6 +248,19 @@ def _alert_shapes(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str
     return _to_owner(s, "Uyarı e-postalarının yapısı", lines)
 
 
+def _survey(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .pipelines import survey
+
+    records, lines = survey.run(a.limit or 200)
+    for record in records:  # register number, codes and counts only
+        print("source " + json.dumps(record), file=sys.stderr)
+    _to_owner(s, "Hedef şirket kaynak taraması", lines)
+    count = lambda k: sum(r.get(k, 0) for r in records)  # noqa: E731
+    return {"companies": len(records), "ok": sum(r["access"] == "OK" for r in records)} | {
+        k: count(k) for k in ("listed", "read", "fit", "review", "out")
+    }
+
+
 def _report(conn: db.Conn, s: Settings, a: argparse.Namespace) -> None:
     from .pipelines import report
 
@@ -585,6 +598,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("doctor", _doctor)
     cmd("init-storage", _init_storage)
     cmd("alert-shapes", _alert_shapes)
+    cmd("survey", _survey).add_argument("--limit", type=int, default=0)
     c = cmd("export-files", _files)
     c.add_argument("--out", required=True)
     c.add_argument("--job", type=int)
@@ -660,7 +674,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 # Read-only, or work on another database (the restore drill): neither the work lock nor the active-engine rule applies.
-UNGUARDED = {"report", "motor-status", "doctor", "bridge-check", "counters", "check-profile", "restore"}
+UNGUARDED = {"report", "survey", "motor-status", "doctor", "bridge-check", "counters", "check-profile", "restore"}
 # Commands that never look at the candidate's texts, so they run without fetching the private profile.
 NO_PROFILE = {"motor-status", "backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "bridge-batch-test", "counters", "dashboard",
               "init-storage", "upload-profile", "stop", "resume", "receipt", "not-submitted", "set-domain"}  # fmt: skip

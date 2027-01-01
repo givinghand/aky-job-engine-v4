@@ -25,6 +25,12 @@ class Batch:
     postings: list[Posting] = field(default_factory=list)
     complete: bool = True  # False: a posting missing from this batch may still be open
     skipped: int = 0
+    present: list[str] = field(default_factory=list)  # still listed, not read again
+    listed: int | None = None  # postings the source names, when that is more than the ones read
+    opened: int = 0  # job pages read one by one
+    unparsed: int = 0  # of those, without readable posting data
+    waiting: int = 0  # fitting pages left for the next run
+    error: str = ""  # a refusal or a parsing failure that did not stop the whole source
 
 
 @dataclass

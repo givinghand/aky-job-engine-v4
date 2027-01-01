@@ -257,7 +257,7 @@ def shapes(mail: Gmail, days: int = 30) -> list[str]:
 def _redirects(m: Incoming) -> list[str]:
     """Where the mail redirect of kariyer.net leads, as a pattern. Links that unsubscribe or change settings are not asked."""
     out = []
-    with httpx.Client(timeout=20) as web:
+    with httpx.Client(timeout=6) as web:
         for url, label in m.links:
             text = " ".join(label.split())
             if urlsplit(url).hostname != "link.kariyer.net" or _LEAVE.search(text):

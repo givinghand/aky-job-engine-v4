@@ -93,6 +93,7 @@ class Source:
     chain: list[str] = field(default_factory=list)
     systems: dict[str, str] = field(default_factory=dict)  # name -> board name, "" when there is none
     pages: list[str] = field(default_factory=list)
+    boards: list[str] = field(default_factory=list)  # links that lead to an applicant system
 
 
 class Refused(RuntimeError):
@@ -213,6 +214,9 @@ def _walk(entry: str, client: httpx.Client) -> Source:
         near = [(u, t) for u, t in links(r.text, final) if not re.search(r"\.(pdf|jpe?g|png|zip)$", u, re.I)]
         if not out.careers_url and CAREER.search(final):
             out.careers_url = final
+        out.boards += [u for u, _ in near if detect(u) and u not in out.boards][:3]
+        if detect(final) and final not in out.boards:
+            out.boards.insert(0, final)
         for u, t in near:
             mine = own in (urlsplit(u).hostname or "") or bool(detect(u))
             if mine and not out.jobs_url and JOBS.search(t):
