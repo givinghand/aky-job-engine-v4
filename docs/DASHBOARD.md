@@ -22,6 +22,21 @@ Telefon ve bilgisayar için tek sayfa: <https://givinghand.github.io/aky-job-eng
 
 Tümü `public.aky_owner` fonksiyonundan geçer: davetli ve oturumu açık sahip (`dashboard_allowed()`), onay penceresi (`confirm`), tekrar çalışmayan istek kimliği, `owner_actions` geçmişi ve `audit_log`. Tablolara doğrudan yazma yetkisi verilmez.
 
+## Ayarlar sayfası
+
+Çalışma ayarlarının varsayılanları `config/operations.yaml` içindedir, panelde değiştirilen değerler `aky.operating_settings` tablosunda durur (0023). Öncelik: güvenlik (acil durdurma, zorlanmış simülasyon, LIVE onayı), sonra panel, sonra varsayılan. GitHub değişkeni gerekmez.
+
+| Ayar | Not |
+|---|---|
+| LIVE onayı / DRY_RUN | LIVE yalnız bu onayla açılır (90 günlük başvuru kapsamı). DRY_RUN'a dönmek onayı iptal eder |
+| Motorlar | Açık / kapalı. E-posta ile başvuru `api_submission`, portal formları `browser` |
+| Günlük üst sınır | Pilot aşaması (1, 3, 10) bunun altında kalır |
+| Arama bölgeleri | Sonraki koşuda açık ilanlar yeniden puanlanır |
+| Gmail bildirimleri, CV silme | İkisi de varsayılan kapalı |
+| Her şeyi durdur | Bütün motorlar durur, onay iptal edilir |
+
+Köprünün kendi kipi (`bridge_mode`) bu onaydan etkilenmez; Antigravity operatörü simülasyon dünyasında bağlı kalır. Değişiklikler bir sonraki koşuda geçerli olur.
+
 ## İlk giriş
 
 *Manual operation* içinden `dashboard-invite` çalışır. `CANDIDATE_EMAIL` adresine tek kullanımlık bir bağlantı gelir, orada şifre belirlenir. Şifre unutulursa aynı işlem yeniden çalıştırılır. Telefonda tarayıcının **Ana ekrana ekle** seçeneği paneli uygulama gibi açar.

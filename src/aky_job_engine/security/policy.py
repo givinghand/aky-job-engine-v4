@@ -50,7 +50,9 @@ def can_submit(conn: Conn, s: Settings, app: dict[str, Any], support_class: str)
         conn,
         """select array(select b from unnest(submission_blockers(a.job_id, j.apply_url, 'primary', a.dry_run,
              (select id from submissions where application_id = a.id and state not in ('NOT_SENT','RELEASED')))) b
-             where b like 'PLATFORM\\_%%' or b in ('TARGET_ALREADY_USED','CHANNEL_ALREADY_USED'))
+             where b like 'PLATFORM\\_%%' or b in ('TARGET_ALREADY_USED','CHANNEL_ALREADY_USED')
+               -- a real application also needs a posting that is still open, still fits and matches its CV
+               or (not a.dry_run and b in ('POSTING_CLOSED','POSTING_STALE','NOT_SHORTLISTED','CV_STALE')))
            from applications a join job_postings j on j.id = a.job_id where a.id = %s""",
         (app["id"],),
     )

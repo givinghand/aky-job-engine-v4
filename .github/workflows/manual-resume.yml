@@ -3,14 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Force simulation. Unticking it does not enable live sending by itself.
+        description: Force simulation. Unticked, the panel settings and the owner's approval decide.
         type: boolean
         default: true
       operation:
         description: What to do
         type: choice
         required: true
-        options: [doctor, alert-shapes, survey, source-report, queue, process, outreach, inbox, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-application-scope, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, bridge-test, bridge-auth-test, bridge-batch-test, bridge-chain-test, source-import, source-key, source-upload, counters, dashboard-invite, dashboard-revoke, dashboard-check, live-readiness, safeguards-check, motor-status, motor-on, motor-off, motor-limit, motor-run, cv-status, cv-check, cv-storage-test, cv-restore, cv-hold, cv-release, cv-archive-again, stop, resume]
+        options: [doctor, alert-shapes, survey, source-report, queue, process, outreach, inbox, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-application-scope, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, bridge-test, bridge-auth-test, bridge-batch-test, bridge-chain-test, source-import, source-key, source-upload, answers-upload, operations, counters, dashboard-invite, dashboard-revoke, dashboard-check, live-readiness, safeguards-check, motor-status, motor-on, motor-off, motor-limit, motor-run, cv-status, cv-check, cv-storage-test, cv-restore, cv-hold, cv-release, cv-archive-again, stop, resume]
       id:
         description: Application id (receipt, receipt-seen-by-me, not-submitted), job id (shortlist, reject, cv-restore, cv-hold, cv-release) or company id (set-domain)
         type: string
@@ -41,31 +41,21 @@ jobs:
     timeout-minutes: 15
     env:
       TZ: Europe/Istanbul
-      SEARCH_AREAS: ${{ vars.SEARCH_AREAS || '' }}
-      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || '' }}
       SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
       SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
       CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
       CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
       DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-      APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'false' }}
-      CV_ARCHIVE_EMAIL_ENABLED: ${{ vars.CV_ARCHIVE_EMAIL_ENABLED || 'false' }}
-      OWNER_EMAIL_NOTIFICATIONS_ENABLED: ${{ vars.OWNER_EMAIL_NOTIFICATIONS_ENABLED || 'false' }}
       TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
       ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
       ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
       HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
-      OUTREACH_SENDING_ENABLED: ${{ vars.OUTREACH_SENDING_ENABLED || 'false' }}
-      AUTO_APPROVED_SCOPE: ${{ vars.AUTO_APPROVED_SCOPE || 'false' }}
       SEND_KILL_SWITCH: ${{ vars.SEND_KILL_SWITCH || 'false' }}
-      CV_CLEANUP_DELETE: ${{ vars.CV_CLEANUP_DELETE || 'false' }}
-      MAX_APPLICATIONS_PER_DAY: ${{ vars.MAX_APPLICATIONS_PER_DAY || '1' }}
-      MAX_OUTREACH_PER_DAY: ${{ vars.MAX_OUTREACH_PER_DAY || '1' }}
       TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
       TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
-      APPLICATION_SUBMISSION_ENABLED: ${{ vars.APPLICATION_SUBMISSION_ENABLED || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -80,8 +70,8 @@ jobs:
           ID=$(field id); VALUE=$(field value); CONFIRM=$(field confirm); MAX_PER_DAY=$(field max_per_day)
           cli="python -m aky_job_engine.cli"
           case "$OP" in
-            doctor|alert-shapes|survey|source-report|process|outreach|inbox|reconcile|stop|resume|queue|bridge-check|bridge-test|bridge-auth-test|bridge-batch-test|bridge-chain-test|source-import|source-key|counters|check-profile|live-readiness|safeguards-check) $cli "$OP" ;;
-            source-upload) printf '%s' "$VALUE" > "$RUNNER_TEMP/sealed"; $cli source-upload "$RUNNER_TEMP/sealed" ;;
+            doctor|alert-shapes|survey|source-report|process|outreach|inbox|reconcile|stop|resume|queue|bridge-check|bridge-test|bridge-auth-test|bridge-batch-test|bridge-chain-test|source-import|source-key|operations|counters|check-profile|live-readiness|safeguards-check) $cli "$OP" ;;
+            source-upload|answers-upload) printf '%s' "$VALUE" > "$RUNNER_TEMP/sealed"; $cli "$OP" "$RUNNER_TEMP/sealed" ;;
             cv-status|cv-check|cv-storage-test) $cli cv "${OP#cv-}" ;;
             cv-restore|cv-hold|cv-release|cv-archive-again) $cli cv "${OP#cv-}" --job "$ID" ;;
             dashboard-invite|dashboard-revoke|dashboard-check) $cli dashboard "${OP#dashboard-}" ;;

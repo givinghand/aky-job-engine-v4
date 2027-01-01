@@ -24,7 +24,7 @@ Kaçan bir koşu sorun değildir, sonraki koşu kaldığı yerden devam eder. Ko
 ## CV dosyaları
 
 İlan eklemek: [Add a posting](https://github.com/givinghand/aky-job-engine-v4/actions/workflows/add-posting.yml) → *Run workflow*, unvan, şirket, bağlantı ve ilan metni. CV birkaç dakika içinde e-postanıza gelir. Girdiğiniz metin koşu kaydına yazılmaz.
-Arama alanını değiştirmek: **Settings → Secrets and variables → Actions → Variables** → `SEARCH_AREAS`, örneğin `ISTANBUL,TR` ya da `ALL`. Sonraki koşu açık ilanları yeniden puanlar.
+Arama alanını değiştirmek: panelde **Ayarlar → Sınır ve arama bölgeleri**, örneğin `ISTANBUL,TR` ya da `ALL`. Sonraki koşu açık ilanları yeniden puanlar.
 
 Supabase'deki özel `aky-private` kovasında. Koşu sayfasına hiçbir belge eklenmez. Yerelde: `python -m aky_job_engine.cli export-files --out private/cv --job 12`.
 

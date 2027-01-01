@@ -28,7 +28,7 @@ export default {
         ["Son çalışma", m.last ? [when(m.last.at), `, ${label(m.last.outcome)}`] : "Yok"], ["Süre", m.last ? seconds(m.last.seconds) : "Yok"], ["İşlenen kayıt", num(m.last?.items)], ["Hata sayısı", num(m.last?.errors)],
         ["Sıradaki çalışma", m.workflow ? (m.next_at ? when(m.next_at) : "Planlı değil") : "Antigravity'de sen başlatırsın"], ["Bir koşudaki sınır", m.limit ? num(m.limit) : "Yok"], ["Son 7 gün", `${num(m.runs_7d)} koşu, ${num(m.failed_7d)} hatalı`],
         ["Son hata", m.last_error ? [label(m.last_error.code), ", ", when(m.last_error.at)] : "Yok"])))),
-    card("Ayar değiştirme", note("Panel salt okunurdur. Motor açma, kapatma ve sınır değiştirme GitHub'daki Manual operation sayfasından yapılır."),
+    card("Ayar değiştirme", note("Motor açma, kapatma, günlük sınır ve LIVE onayı ", h("a", { href: "#/ayarlar" }, "Ayarlar"), " sayfasındadır."),
       h("ul", { class: "links" }, [["manual-resume", "Manual operation: motor, CV ve başvuru işlemleri"], ["discover", "Discover: ilan taraması"], ["process", "Process: puan, CV, başvuru"], ["inbox", "Inbox: gelen kutusu"], ["watchdog", "Watchdog: sistem denetimi"]]
         .map(([w, t]) => h("li", {}, out(`${REPOSITORY}/actions/workflows/${w}.yml`, t))))),
   ],

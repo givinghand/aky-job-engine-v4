@@ -115,3 +115,17 @@ def test_the_owner_on_a_phone(project, panel, tab):  # noqa: F811
     page.get_by_role("button", name="Cevabı kaydet").click()
     page.get_by_text("Cevap bekleyen soru yok.").wait_for()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_the_owner_alone_switches_live_on_the_panel(project):
+    me, other = project.claims(), project.claims(project.stranger())
+    args = {"statement": "I APPROVE LIVE SENDING", "confirm": True}
+    for claims, role in ((None, "anon"), (other, "authenticated")):
+        with pytest.raises(DENIED):
+            act(project, claims, "go_live", args, uuid.uuid4(), role=role)
+    with pytest.raises(REFUSED, match="CONFIRMATION_REQUIRED"):
+        act(project, me, "go_live", {"statement": args["statement"]}, uuid.uuid4())
+    assert act(project, me, "list")["operations"]["live"] is False
+    assert act(project, me, "go_live", args, uuid.uuid4()) == {"state": "LIVE_APPROVED"}
+    listed = act(project, me, "list")
+    assert listed["operations"]["live"] is True and listed["mode"] == "LIVE"

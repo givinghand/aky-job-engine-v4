@@ -24,7 +24,7 @@ on:
         type: string
         default: 'Istanbul, Türkiye'
       dry_run:
-        description: Force simulation. Unticking it does not enable live sending by itself.
+        description: Force simulation. Unticked, the panel settings and the owner's approval decide.
         type: boolean
         default: true
 permissions:
@@ -39,21 +39,14 @@ jobs:
     timeout-minutes: 20
     env:
       TZ: Europe/Istanbul
-      SEARCH_AREAS: ${{ vars.SEARCH_AREAS || '' }}
-      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || '' }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-      APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'false' }}
-      CV_ARCHIVE_EMAIL_ENABLED: ${{ vars.CV_ARCHIVE_EMAIL_ENABLED || 'false' }}
       SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
       CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
       CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
       TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
-      APPLICATION_SUBMISSION_ENABLED: ${{ vars.APPLICATION_SUBMISSION_ENABLED || 'false' }}
-      AUTO_APPROVED_SCOPE: ${{ vars.AUTO_APPROVED_SCOPE || 'false' }}
       SEND_KILL_SWITCH: ${{ vars.SEND_KILL_SWITCH || 'false' }}
-      CV_CLEANUP_DELETE: ${{ vars.CV_CLEANUP_DELETE || 'false' }}
-      MAX_APPLICATIONS_PER_DAY: ${{ vars.MAX_APPLICATIONS_PER_DAY || '1' }}
       TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
       TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
     steps:

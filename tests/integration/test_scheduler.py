@@ -70,7 +70,8 @@ def test_one_slot_one_request(sched):
     assert tick(sched)["dispatched"] == 0 == tick(sched, T0 + timedelta(minutes=5))["dispatched"]
     (c,) = calls(sched)
     assert c["url"].endswith("/repos/o/r/actions/workflows/discover.yml/dispatches")
-    assert c["body"]["inputs"] == {"dry_run": "true", "slot": "2026-12-30T08:17Z"}
+    # not forced: the central settings and the owner's approval decide (0023)
+    assert c["body"]["inputs"] == {"dry_run": "false", "slot": "2026-12-30T08:17Z"}
     assert db.scalar(sched, "select count(*) from audit_log where safe_metadata::text like %s", ("%tok%",)) == 0
 
 

@@ -37,7 +37,7 @@ Kaydı olup depoda bulunmayan dosya `files_missing` sayısında görünür, sakl
 
 V18, profil ve yedekler motorun erişebildiği yerde değildir: yalnız paketin kendi klasöründeki dosya silinebilir.
 
-Motor varsayılan olarak silinecekleri sayar (`WOULD_DELETE`) ve hiçbir dosya silmez. Gerçek silme için iki şart birden gerekir: depo değişkeni `CV_CLEANUP_DELETE=true` (ayrı, açık onay; varsayılan kapalı) ve `DRY_RUN` kapalı. Yalnız LIVE'a geçmek hiçbir dosyayı silmez. Motor `motor-off` ile tek başına kapanır ([motorlar](MOTORS.md)).
+Motor varsayılan olarak silinecekleri sayar (`WOULD_DELETE`) ve hiçbir dosya silmez. Gerçek silme için iki şart birden gerekir: panelde *Ayarlar → CV silme* açık (ayrı, açık onay; varsayılan kapalı) ve `DRY_RUN` kapalı. Yalnız LIVE'a geçmek hiçbir dosyayı silmez. Motor `motor-off` ile tek başına kapanır ([motorlar](MOTORS.md)).
 
 ## İşlemler
 
