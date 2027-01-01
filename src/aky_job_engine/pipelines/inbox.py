@@ -262,7 +262,13 @@ def _redirects(m: Incoming) -> list[str]:
             text = " ".join(label.split())
             if urlsplit(url).hostname != "link.kariyer.net" or _LEAVE.search(text):
                 continue
-            kind = "empty" if not text else "button" if _BUTTON.fullmatch(text) else prefilter(label.strip().splitlines()[0]) or "fits"
+            kind = (
+                "empty"
+                if not text
+                else "button"
+                if _BUTTON.fullmatch(text)
+                else prefilter(label.strip().splitlines()[0]) or "fits"
+            )
             hops, target = [], url
             for _ in range(4):
                 if not text or urlsplit(target).hostname != "link.kariyer.net":
