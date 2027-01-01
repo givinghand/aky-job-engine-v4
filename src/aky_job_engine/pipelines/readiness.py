@@ -68,7 +68,11 @@ def blockers(conn: Conn, s: Settings, motor: str) -> list[str]:
             out.append("LIVE_DRIVER_MISSING")
         if not portals():
             out.append("NO_PERMITTED_PORTAL")
-        if scalar(conn, "select 1 from answer_keys where state = 'ASK_OWNER' limit 1"):
+        # Only universal core answers block the browser motor globally; country/job-specific gaps block only that job.
+        if scalar(
+            conn,
+            "select 1 from answer_keys where key in ('relocation', 'notice_period') and state = 'ASK_OWNER' limit 1",
+        ):
             out.append("ANSWERS_MISSING")
         if not scalar(conn, "select 1 from answer_keys limit 1"):
             out.append("ANSWERS_NOT_READ")

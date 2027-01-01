@@ -24,12 +24,38 @@ def run(conn: Conn, s: Settings, mail: Mail | None = None, tasks: Tasks | None =
             if row["action"] == "submit":
                 app = one(
                     conn,
-                    "select a.*, j.apply_url from applications a join job_postings j on j.id = a.job_id where a.id = %s",
+                    "select a.*, j.apply_url, j.description from applications a join job_postings j on j.id = a.job_id where a.id = %s",
                     (int(row["entity_id"]),),
                 )
-                if app["state"] == "SUBMITTING":
-                    uncertain(conn, app, s.dry_run)
-                counts["left"] += 1
+                from .fulltext import apply_address
+
+                found = (
+                    mail.find_sent(row["idempotency_key"], "")
+                    if mail and apply_address(app["description"]) and not s.dry_run
+                    else None
+                )
+                if found:
+                    resolve(conn, row["idempotency_key"], found)
+                    if app["state"] == "SUBMITTING":
+                        transition(conn, "applications", app["id"], "SUBMITTED_UNVERIFIED")
+                    if app["state"] in ("SUBMITTING", "SUBMITTED_UNVERIFIED"):
+                        transition(
+                            conn,
+                            "applications",
+                            app["id"],
+                            "APPLIED_CONFIRMED",
+                            receipt_id=found,
+                            confirmation_source="EMAIL_SENT",
+                        )
+                    conn.execute(
+                        "update manual_actions set resolved_at = now() where application_id = %s and reason = 'CHECK_RECEIPT' and resolved_at is null",
+                        (app["id"],),
+                    )
+                    counts["found"] += 1
+                else:
+                    if app["state"] == "SUBMITTING":
+                        uncertain(conn, app, s.dry_run)
+                    counts["left"] += 1
             elif row["action"] == "mail" and mail:
                 o = one(conn, JOIN + "where o.id = %s", (int(row["entity_id"]),))
                 if o["state"] == "SENDING":

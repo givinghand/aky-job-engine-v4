@@ -57,7 +57,7 @@ def run(conn: Conn, s: Settings, store: Storage, mail: Mail | None, limit: int =
     counts = {"verified": 0, "waiting": 0, "failed": 0}
     for r in conn.execute(WAITING, (limit,)).fetchall():
         conn.commit()
-        if mail is None or not s.candidate_email or s.kill_switch:
+        if not s.cv_archive_email or mail is None or not s.candidate_email or s.kill_switch:
             counts["waiting"] += 1
             continue
         row = conn.execute(

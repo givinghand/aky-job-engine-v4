@@ -10,18 +10,18 @@ on:
         description: What to do
         type: choice
         required: true
-        options: [doctor, alert-shapes, survey, source-report, queue, process, outreach, inbox, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, bridge-test, bridge-auth-test, bridge-batch-test, bridge-chain-test, source-import, source-key, source-upload, counters, dashboard-invite, dashboard-revoke, dashboard-check, live-readiness, safeguards-check, motor-status, motor-on, motor-off, motor-limit, motor-run, cv-status, cv-check, cv-storage-test, cv-restore, cv-hold, cv-release, cv-archive-again, stop, resume]
+        options: [doctor, alert-shapes, survey, source-report, queue, process, outreach, inbox, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-application-scope, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, bridge-test, bridge-auth-test, bridge-batch-test, bridge-chain-test, source-import, source-key, source-upload, counters, dashboard-invite, dashboard-revoke, dashboard-check, live-readiness, safeguards-check, motor-status, motor-on, motor-off, motor-limit, motor-run, cv-status, cv-check, cv-storage-test, cv-restore, cv-hold, cv-release, cv-archive-again, stop, resume]
       id:
         description: Application id (receipt, receipt-seen-by-me, not-submitted), job id (shortlist, reject, cv-restore, cv-hold, cv-release) or company id (set-domain)
         type: string
       value:
-        description: Receipt number, reason, domain or note
+        description: Receipt number, reason, domain, countries (e.g. "TR EU UK ME"), or note
         type: string
       confirm:
-        description: "approve-outreach-tr: I APPROVE LIVE SENDING. engine-switch: MAKE THIS REPOSITORY ACTIVE"
+        description: "approve-application-scope / approve-outreach-tr: I APPROVE LIVE SENDING. engine-switch: MAKE THIS REPOSITORY ACTIVE"
         type: string
       max_per_day:
-        description: Daily cap for approve-outreach-tr
+        description: Daily cap for approve-application-scope or approve-outreach-tr
         type: string
         default: '1'
       motor:
@@ -49,6 +49,9 @@ jobs:
       CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
       DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'false' }}
+      CV_ARCHIVE_EMAIL_ENABLED: ${{ vars.CV_ARCHIVE_EMAIL_ENABLED || 'false' }}
+      OWNER_EMAIL_NOTIFICATIONS_ENABLED: ${{ vars.OWNER_EMAIL_NOTIFICATIONS_ENABLED || 'false' }}
       TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
       ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
@@ -58,6 +61,7 @@ jobs:
       AUTO_APPROVED_SCOPE: ${{ vars.AUTO_APPROVED_SCOPE || 'false' }}
       SEND_KILL_SWITCH: ${{ vars.SEND_KILL_SWITCH || 'false' }}
       CV_CLEANUP_DELETE: ${{ vars.CV_CLEANUP_DELETE || 'false' }}
+      MAX_APPLICATIONS_PER_DAY: ${{ vars.MAX_APPLICATIONS_PER_DAY || '1' }}
       MAX_OUTREACH_PER_DAY: ${{ vars.MAX_OUTREACH_PER_DAY || '1' }}
       TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
       TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
@@ -94,6 +98,10 @@ jobs:
             engine-status) $cli engine status ;;
             engine-switch) $cli engine switch --confirm "$CONFIRM" ;;
             init-storage) $cli init-storage ;;
+            approve-application-scope)
+              read -r -a COUNTRIES <<< "${VALUE:-TR EU UK ME}"
+              $cli approve-scope --kind application --countries "${COUNTRIES[@]}" --max-per-day "$MAX_PER_DAY" --days 14 --note "Owner-approved live application pilot" --confirm "$CONFIRM" \
+                --families PROJECT_CONTROLS_PMO COST_VALUE_ENGINEERING CONTRACTS_COMMERCIAL TENDER_BID_MANAGEMENT TECHNICAL_ADVISORY_EPCM ;;
             approve-outreach-tr)
               $cli approve-scope --kind outreach --countries TR --max-per-day "$MAX_PER_DAY" --days 14 --note "$VALUE" --confirm "$CONFIRM" \
                 --families PROJECT_CONTROLS_PMO COST_VALUE_ENGINEERING CONTRACTS_COMMERCIAL TENDER_BID_MANAGEMENT TECHNICAL_ADVISORY_EPCM ;;

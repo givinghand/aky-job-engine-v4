@@ -14,9 +14,33 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-9"
+VERSION = "rules-10"
 AUTHORIZATION = "work_authorization_outside_turkiye"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
+
+_PREFERRED_CLAUSE = re.compile(
+    r"\b(preferred|nice[- ]to[- ]have|a plus|is a plus|advantageous|desirable|bonus|asset|optional|ideal(ly)?|"
+    r"tercihen|tercih sebebi|avantaj|art[ıi] de[ğg]er)\b",
+    re.I,
+)
+_MANDATORY_CLAUSE = re.compile(
+    r"\b(required|mandatory|essential|must (have|hold|be)|zorunlu|[şs]art(t[ıi]r)?)\b",
+    re.I,
+)
+
+
+def _has_hard_match(pattern: re.Pattern[str], text: str) -> bool:
+    """True when at least one match appears in a mandatory/neutral clause rather than a preferred/nice-to-have one."""
+    for m in pattern.finditer(text):
+        lo = max(text.rfind("\n", 0, m.start()), text.rfind(".", 0, m.start())) + 1
+        hi_nl, hi_dot = text.find("\n", m.end()), text.find(".", m.end())
+        hi_candidates = [x for x in (hi_nl, hi_dot) if x != -1]
+        hi = min(hi_candidates) if hi_candidates else len(text)
+        clause = text[lo:hi]
+        if _PREFERRED_CLAUSE.search(clause) and not _MANDATORY_CLAUSE.search(clause):
+            continue
+        return True
+    return False
 
 
 @lru_cache
@@ -109,7 +133,6 @@ class Score:
             "NEEDS_JD",
             "WORK_AUTHORIZATION_UNCLEAR",
             "LICENCE_REQUIRED",
-            "SENIORITY_UNCLEAR",
             "POSSIBLE_DUPLICATE",
             "NO_SPONSORSHIP_STATED",
             "OTHER_DISCIPLINE",
@@ -127,6 +150,8 @@ def score(
     authorization: Callable[..., str | None] | None = None,
 ) -> Score:
     """`authorization` looks the candidate's work-permit answer up by country (private file and central answer bank)."""
+    from .channels import interpret_work_authorization
+
     s = Score(family=family_of(title), country=region_of(location))
     out = prefilter(title)
     if out:
@@ -148,15 +173,21 @@ def score(
         s.flags.append("SITE_SHARE_UNCLEAR")
     if quantity >= 4:  # mentioned throughout, so it is the job and not one duty among others
         s.rejected.append("QUANTITY_FOCUS")
+
+    auth_status = "AUTHORIZED"
+    if s.country != "TR":
+        answer = authorization(s.country) if authorization else data("approved_answer_bank")[AUTHORIZATION]
+        auth_status = interpret_work_authorization(answer)
+
     no_visa = bool(_cfg("no_sponsorship").search(text)) and not _cfg("sponsorship").search(text)
-    if no_visa and s.country not in (None, "TR"):
+    if no_visa and s.country not in (None, "TR") and auth_status != "AUTHORIZED":
         s.rejected.append("NO_WORK_AUTHORIZATION_PATH")
-    if _cfg("language_requirement").search(f"{title}\n{text}"):
+    if _has_hard_match(_cfg("language_requirement"), f"{title}\n{text}"):
         s.flags.append("LANGUAGE_REQUIREMENT")
-    # A degree in another field is asked for and civil or construction is never named: a person decides.
-    if _cfg("other_degree").search(text) and not _cfg("own_degree").search(text):
+    # A mandatory degree in another field is asked for and civil or construction is never named: a person decides.
+    if _has_hard_match(_cfg("other_degree"), text) and not _cfg("own_degree").search(text):
         s.flags.append("OTHER_DISCIPLINE")
-    if _cfg("mandatory_licence").search(text):
+    if _has_hard_match(_cfg("mandatory_licence"), text):
         s.flags.append("LICENCE_REQUIRED")
 
     role = 40 if s.family else 26
@@ -186,12 +217,11 @@ def score(
         s.flags.append("UNKNOWN_LOCATION")
     if s.country != "TR":
         s.flags.append("WORK_AUTHORIZATION_QUESTION")
-        answer = authorization(s.country) if authorization else data("approved_answer_bank")[AUTHORIZATION]
-        if answer is None:
+        if auth_status == "UNKNOWN":
             s.flags.append("WORK_AUTHORIZATION_UNCLEAR")
-            # North American employers rarely sponsor: without a stated path a person decides before any CV is built.
-            if s.country == "NA" and not _cfg("sponsorship").search(text):
-                s.flags.append("NO_SPONSORSHIP_STATED")
+        if auth_status != "AUTHORIZED" and s.country == "NA" and not _cfg("sponsorship").search(text):
+            # North American employers rarely sponsor: without a stated path or existing authorization, flag it.
+            s.flags.append("NO_SPONSORSHIP_STATED")
     years = [int(y) for y in re.findall(r"\b(\d{1,2})\s?\+?\s?(?:-\s?\d{1,2}\s?)?years", text, re.I) if int(y) <= 30]
     need = max(years, default=5)
     senior = 10 if need <= 8 else 7 if need <= 10 else 3 if need < 15 else 1
