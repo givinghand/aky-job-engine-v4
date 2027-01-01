@@ -250,6 +250,11 @@ def shapes(mail: Gmail, days: int = 30) -> list[str]:
         top = ", ".join(f"{k} x{n}" for k, n in links.most_common(12))
         seen[f"{host} | {found} ilan | {top}"] += 1
         if "kariyer.net" in m.sender:
+            words = {
+                w: len(re.findall(w, m.text, re.I))
+                for w in ("ilan", "başvur", "pozisyon", "istanbul", "şifre", "kampanya")
+            }
+            seen[f"words {len(m.text)} chars " + " ".join(f"{k}={v}" for k, v in words.items())] += 1
             seen.update(_redirects(m))
     return [f"{n}x {line}" for line, n in seen.most_common(40)]
 
@@ -271,7 +276,7 @@ def _redirects(m: Incoming) -> list[str]:
             )
             hops, target = [], url
             for _ in range(4):
-                if not text or urlsplit(target).hostname != "link.kariyer.net":
+                if urlsplit(target).hostname != "link.kariyer.net":
                     break
                 try:
                     r = web.get(target, follow_redirects=False)
