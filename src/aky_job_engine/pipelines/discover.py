@@ -225,8 +225,11 @@ def close_missing(conn: Conn, source_id: str, batch: Batch) -> int:
 def registered(conn: Conn) -> list[dict[str, Any]]:
     """The sources that the register of target companies led to (career_watch.py). They live in the database only."""
     rows = conn.execute(
-        """select id, type, base_url, company, polling_interval_minutes from sources
-           where origin = 'REGISTER' and permitted order by last_success nulls first, id"""
+        # What was not asked lately goes first, the most wanted companies before the others.
+        """select s.id, s.type, s.base_url, s.company, s.polling_interval_minutes from sources s
+           left join company_registry r on r.catalog_id = s.catalog_id where s.origin = 'REGISTER' and s.permitted
+           order by coalesce(s.last_checked > now() - interval '3 hours', false), r.priority nulls last,
+             s.last_checked nulls first, s.id"""
     ).fetchall()
     return [
         {

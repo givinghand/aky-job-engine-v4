@@ -8,17 +8,24 @@ sends something the bridge must refuse, which shows that path, scope and rule wo
 from __future__ import annotations
 
 import hashlib
+import tempfile
+import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import httpx
 
+from operators.core import platform
 from operators.core.bridge_client import BridgeError, OperatorBridgeClient
 from operators.core.config import OperatorConfig, OperatorMode
 from operators.core.pdf_upload import verify_v18_pack_pdfs
 
-from ..database import Conn, one, scalar
+from ..adapters.storage import storage
+from ..database import Conn, audit, one, scalar
+from ..settings import Settings
+from . import classify, discover, intake, submit, tailor, validate
 
 OPERATOR = "antigravity-cloud-v4"
 SCOPES = ["read", "intake", "claim", "write_jd", "pack", "result"]
@@ -376,6 +383,111 @@ def run_batch(conn: Conn, url: str, client: httpx.Client | None = None, loopback
     results["records unchanged"] = "PASS" if _records(conn) == before else "FAIL"
     conn.commit()
     return {"operator_id": name, "passed": sum(v == "PASS" for v in results.values()), "checks": results}
+
+
+CHAIN_TEXT = """This is an invented posting of the engine's own readiness test. Nobody is hiring.
+The Project Controls Manager leads project controls for a large industrial construction programme in Istanbul.
+Responsibilities: integrated schedule in Primavera P6, cost control and budget forecasting, earned value analysis,
+change and risk management, contract administration, monthly progress reporting to the client and the PMO.
+Requirements: a degree in civil engineering, at least eight years of experience in project controls, planning and
+cost management on construction or EPC projects, fluent English, office based work with occasional site visits."""
+
+
+def run_chain(
+    conn: Conn, url: str, s: Settings, client: httpx.Client | None = None, loopback: bool = False
+) -> dict[str, Any]:
+    """Motor B from end to end on the deployed bridge: hand in, score, V18 documents, delivery with hashes.
+
+    The posting and its company are invented. The job is closed again and its documents are removed at the end. Nothing
+    is applied for and nothing is sent.
+    """
+    if not s.dry_run or scalar(conn, "select bridge_mode from automation_state") != "DRY_RUN":
+        raise RuntimeError("BRIDGE_IS_NOT_IN_DRY_RUN")
+    name = "readiness-check"
+    mark = uuid.uuid4().hex[:8]
+    web = client or httpx.Client(timeout=30)
+    results: dict[str, str] = {}
+    expect = _checker(results)
+    token = str(scalar(conn, "select issue_token(%s, %s, 1)", (name, ["read", "intake", "pack"])))
+    conn.commit()
+    agent = OperatorBridgeClient(
+        OperatorConfig(url, token, operator_id=name, allow_insecure_loopback=loopback), client=web
+    )
+    posting = {"source": "company_site", "external_id": f"readiness-{mark}", "employer": f"Readiness Check {mark}",
+               "title": "Project Controls Manager", "location": "Istanbul, Türkiye", "url": f"https://example.com/jobs/{mark}",
+               "full_text": CHAIN_TEXT, "requirements": "Primavera P6, earned value, cost control", "language": "en",
+               "assessment": "readiness test", "application_channel": "MANUAL", "observed_at": OLD}  # fmt: skip
+    job: int | None = None
+    store = storage(s)
+
+    def state() -> str:
+        return next((i["state"] for i in agent.flow() if i["external_id"] == posting["external_id"]), "ABSENT")
+
+    seen: list[str] = []
+    asked_run = ""
+    try:
+        answer = expect("batch intake", "OK", lambda: agent.intake_batch([posting], f"chain-{mark}")) or {}
+        asked_run = str(answer.get("run", ""))
+        results["posting accepted"] = (
+            "PASS" if [r["state"] for r in answer.get("items", [])] == ["ACCEPTED"] else "FAIL"
+        )
+        seen.append(state())
+        intake.drain(conn)
+        seen.append(state())
+        classify.run(conn)
+        row = conn.execute(
+            """select j.id, j.status from intake_inbox i join job_postings j on j.id = i.job_id
+               where i.details->>'external_id' = %s""",
+            (posting["external_id"],),
+        ).fetchone()
+        conn.commit()
+        results["engine scored it as eligible"] = "PASS" if row and row["status"] == "SHORTLISTED" else "FAIL"
+        if row and row["status"] == "SHORTLISTED":
+            job = int(row["id"])
+            seen.append(state())
+            asked = expect("documents asked", "OK", lambda: agent.request_documents([int(row["id"])])) or {}
+            results["request queued"] = (
+                "PASS" if [i["result"] for i in asked.get("items", [])] == ["QUEUED"] else "FAIL"
+            )
+            seen.append(state())
+            tailor.run(conn, s)
+            submit.hand_out(conn, s)
+            conn.commit()
+            seen.append(state())
+            with tempfile.TemporaryDirectory(prefix="aky-chain-") as folder:
+                out = platform.deliver(agent, [job], Path(folder))
+                files = sorted(p.suffix for p in Path(folder).rglob("*") if p.suffix in (".pdf", ".docx"))
+            results["four documents, hashes match"] = (
+                "PASS" if files == [".docx", ".docx", ".pdf", ".pdf"] and not out["failed"] else "FAIL"
+            )
+            master = scalar(conn, "select master_sha256 from cv_variants where job_id = %s and passed", (job,))
+            results["made from V18"] = "PASS" if master == validate.master_hash() else "FAIL"
+        results["stops before applying"] = (
+            "PASS" if seen and seen[-1] in ("MANUAL_HANDOFF", "APPLICATION_READY") else "FAIL"
+        )
+    finally:
+        conn.rollback()
+        conn.execute("update api_tokens set revoked_at = now() where token_hash = %s", (_hash(token),))
+        if job:
+            conn.execute("update job_postings set status = 'CLOSED' where id = %s", (job,))
+            discover.end_applications(conn, job)
+            audit(conn, "job_postings", job, "READINESS_TEST_CLOSED")
+            for f in conn.execute(
+                """select f.variant_id, f.kind, f.path from cv_files f join cv_variants v on v.id = f.variant_id
+                   where v.job_id = %s and f.deleted_at is null""",
+                (job,),
+            ).fetchall():
+                store.delete(f["path"])
+                conn.execute(
+                    "update cv_files set deleted_at = now() where variant_id = %s and kind = %s",
+                    (f["variant_id"], f["kind"]),
+                )
+            conn.execute("update cv_variants set files_deleted_at = now() where job_id = %s", (job,))
+        conn.commit()
+    real = scalar(conn, "select count(*) from applications where not dry_run and state = 'APPLIED_CONFIRMED'")
+    conn.commit()
+    return {"operator_id": name, "passed": sum(v == "PASS" for v in results.values()), "checks": results,
+            "states": list(dict.fromkeys(seen)), "engine_run": asked_run, "real_applications": int(real)}  # fmt: skip
 
 
 def counters(conn: Conn) -> dict[str, Any]:

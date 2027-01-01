@@ -37,3 +37,5 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | Gerçek başvuru ve gerçek e-posta pilotu | BLOCKED_BY_USER | Sahibin açık onayı gerekir |
 | Kontrol paneli: yayın, kilitler, davet | LIVE_VERIFIED | 31 Aralık 2026: [yayın](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53028358258), canlı projede [güvenlik denetimi](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53027786009), [davet](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53028493690). [docs/DASHBOARD.md](docs/DASHBOARD.md) |
 | Kontrol paneli: ekranlar | TESTED_DRY_RUN | `tests/dashboard`, gerçek tarayıcı ve uydurma proje. Sahibin canlı girişi henüz görülmedi |
+| İki keşif kanalı: toplu ilan alma, belge isteme, akış durumu, paket teslimi | TESTED_DRY_RUN | `tests/contract/test_platform.py`, `test_bridge_http.py` (yerel köprü). Canlı zincir denetimi `bridge-chain-test` henüz koşmadı |
+| 91 şirket kaynak dosyasının içe aktarılması | TESTED_DRY_RUN | `tests/contract/test_platform.py`, [docs/SOURCE_IMPORT.md](docs/SOURCE_IMPORT.md). Canlıya henüz aktarılmadı |
