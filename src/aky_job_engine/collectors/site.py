@@ -129,6 +129,10 @@ def _place(node: dict[str, Any]) -> str:
 VOID = {"meta", "br", "img", "input", "link", "hr", "source", "area", "base", "col", "embed", "track", "wbr"}
 
 
+# SuccessFactors career sites mark these with a class, not with itemprop.
+CLASSES = {"jobdescription": "description", "jobGeoLocation": "jobGeoLocation", "jobLocation": "jobGeoLocation"}
+
+
 class _Marked(HTMLParser):
     """The text of every element that names itself: itemprop="…", or SuccessFactors' class="jobdescription"."""
 
@@ -139,7 +143,8 @@ class _Marked(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k: v or "" for k, v in attrs}
-        name = a.get("itemprop") or ("description" if "jobdescription" in a.get("class", "").split() else "")
+        classes = a.get("class", "").split()
+        name = a.get("itemprop") or next((CLASSES[c] for c in classes if c in CLASSES), "")
         if name and a.get("content"):
             self.out.setdefault(name, a["content"])
         if tag in VOID:
@@ -167,6 +172,34 @@ class _Marked(HTMLParser):
             item[3].append(data)
 
 
+def _spot(got: dict[str, str]) -> str:
+    text = got.get("streetAddress") or got.get("jobGeoLocation") or got.get("jobLocation") or ""
+    return " ".join(text.split())[:200]
+
+
+def place_of(node: dict[str, Any], page: str, url: str) -> str:
+    """Where the job is. Structured data often leaves it out, while the page or the address of the page still says it."""
+    stated = _place(node)
+    if stated:
+        return stated
+    reader = _Marked()
+    reader.feed(page)
+    if spot := _spot(reader.out):
+        return spot
+    return "Istanbul" if HOME.search(unquote(urlsplit(url).path)) and "stanbul" in unquote(url).lower() else ""
+
+
+def hints(page: str) -> set[str]:
+    """Names of the page's own location markers, for the survey: attribute names only, never their content."""
+    names = re.findall(r"(?:itemprop|class|data-careersite-propertyid)=[\"']([^\"']{1,60})[\"']", page)
+    return {
+        w
+        for n in names
+        for w in n.split()
+        if re.fullmatch(r"[\w-]{3,30}", w) and re.search(r"(?i)loc|geo|city|address|country", w)
+    }
+
+
 def _marked(page: str) -> dict[str, Any] | None:
     """Microdata, as SuccessFactors career sites write it. Without a title and a text it is not a posting."""
     if "itemprop" not in page and "jobdescription" not in page:
@@ -183,7 +216,7 @@ def _marked(page: str) -> dict[str, Any] | None:
         "title": " ".join(title.split()),
         "description": got["description"],
         "datePosted": got.get("datePosted", ""),
-        "jobLocation": {"address": ", ".join(x.strip() for x in where if x) or got.get("jobLocation", "")},
+        "jobLocation": {"address": ", ".join(x.strip() for x in where if x) or _spot(got)},
     }
 
 
@@ -212,12 +245,14 @@ def run(src: dict[str, Any], client: httpx.Client | None = None) -> Batch:
         if not urls:
             raise SourceError(refusal or "NO_JOB_PAGES_LISTED")
         batch.listed, batch.complete = len(urls), complete
-        batch.present = [ident(u) for u in urls if ident(u) in known]
-        todo = [u for u in urls if ident(u) not in known and wanted(u)]
+        again: set[str] = src.get("reread") or set()  # stored without a place: read once more
+        todo = [u for u in urls if (ident(u) not in known or ident(u) in again) and wanted(u)]
         todo.sort(key=lambda u: not HOME.search(u))
         details = src.get("details") or MAX_DETAILS
         batch.waiting = max(0, len(todo) - details)
-        for url in todo[:details]:
+        opening = todo[:details]
+        batch.present = [ident(u) for u in urls if ident(u) in known and u not in opening]
+        for url in opening:
             try:
                 page = web.get(url)
             except SourceError as exc:
@@ -234,6 +269,10 @@ def run(src: dict[str, Any], client: httpx.Client | None = None) -> Batch:
             until = when(_text(node.get("validThrough")))
             if until and until < datetime.now(UTC):
                 continue
+            where = place_of(node, page.text, url)
+            if not where:
+                batch.placeless += 1
+                batch.hints |= hints(page.text)
             batch.postings.append(
                 Posting(
                     src["id"],
@@ -242,7 +281,7 @@ def run(src: dict[str, Any], client: httpx.Client | None = None) -> Batch:
                     to_text(_text(node["title"]))[:200],
                     url,
                     url,
-                    _place(node)[:200],
+                    where[:200],
                     to_text(str(node.get("description") or "")),
                     "remote" if "TELECOMMUTE" in str(node.get("jobLocationType")) else None,
                     when(_text(node.get("datePosted"))),

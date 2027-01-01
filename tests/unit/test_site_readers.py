@@ -140,3 +140,18 @@ def test_a_portal_that_wants_an_account_is_manual():
     app = {"description": "x", "refused": False, "provider": "site"}
     url = "https://a.wd1.myworkdayjobs.com/x/job/1"
     assert channels.classify(app | {"apply_url": url}) == ("MANUAL", "ACCOUNT_REQUIRED")
+
+
+def test_the_place_is_taken_from_the_page_when_structured_data_leaves_it_out():
+    page = job(jobLocation=None) + '<span class="jobGeoLocation">Milano, IT</span>'
+    assert site.place_of(site.job_posting(page), page, OPEN) == "Milano, IT"
+    bare = job(jobLocation=None)
+    assert site.place_of(site.job_posting(bare), bare, OPEN) == "Istanbul"
+    assert site.place_of(site.job_posting(bare), bare, f"{BASE}/job/Project-Manager/3/") == ""
+
+
+def test_a_posting_stored_without_a_place_is_read_again_and_not_closed():
+    pages = {f"{BASE}/sitemap.xml": urlset(OPEN), OPEN: job()}
+    ident = site.ident(OPEN)
+    batch = site.run(SRC | {"token": f"{BASE}/x", "known": {ident}, "reread": {ident}}, client(pages))
+    assert [p.external_id for p in batch.postings] == [ident] and batch.present == []
