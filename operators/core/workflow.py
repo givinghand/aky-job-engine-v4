@@ -31,6 +31,7 @@ from .bridge_client import (
 )
 from .config import OperatorConfig, OperatorMode, format_safe_event
 from .pdf_upload import InMemoryPdfPayload, PdfValidationError, verify_v18_pack_pdfs
+from .security import canonical_form_target
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,9 @@ class PortalSubmissionRequest:
     # Called right before the submit button. When it raises, the button is not pressed.
     before_submit: Callable[[], object] = lambda: None
     answers: dict[str, str] = field(default_factory=dict)  # name of an approved answer -> APPROVED | ASK_OWNER
+    expected_title: str = ""
+    channel: str = ""
+    owner_answered: tuple[str, ...] = ()  # questions of this job that the owner answered
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,8 @@ class PortalSubmissionResponse:
     submitted_attempt_started: bool = False
     pdf_sha256_echo: str | None = None
     questions: tuple[dict[str, str | None], ...] = ()  # required questions without an approved answer
+    uploaded_filename: str | None = None
+    portal_code: str = ""  # fine-grained pre-submit stop reason (JOB_CLOSED, EXTERNAL_ATS_REDIRECT, etc.)
 
 
 class PortalSubmitter(Protocol):
@@ -65,16 +71,46 @@ class PortalSubmitter(Protocol):
 
 
 class DuplicateApplicationGuard:
-    """In-memory duplicate submission guard complementing authoritative DB leases."""
+    """In-memory duplicate submission guard complementing authoritative DB leases.
+
+    Multi-channel rule: applying to the same posting via independent channels (e.g. LinkedIn vs
+    Kariyer.net vs company site) is allowed and never blocked by another channel. Re-submitting to
+    the same canonical target form or the same (job_id, application_id, channel) is always blocked.
+    """
 
     def __init__(self) -> None:
-        self._processed: set[tuple[int, int | None, str]] = set()
+        self._processed: set[tuple[int, int | None, str, str]] = set()
+        self._target_urls: set[tuple[str, str, str]] = set()
 
-    def is_duplicate(self, job_id: int, application_id: int | None, mode: OperatorMode) -> bool:
-        return (job_id, application_id, mode.value) in self._processed
+    def is_duplicate(
+        self,
+        job_id: int,
+        application_id: int | None,
+        mode: OperatorMode,
+        *,
+        channel: str = "",
+        target_url: str = "",
+    ) -> bool:
+        norm_channel = channel.strip().lower()
+        if (job_id, application_id, norm_channel, mode.value) in self._processed:
+            return True
+        canon = canonical_form_target(target_url)
+        return bool(canon and (norm_channel, canon, mode.value) in self._target_urls)
 
-    def mark_processed(self, job_id: int, application_id: int | None, mode: OperatorMode) -> None:
-        self._processed.add((job_id, application_id, mode.value))
+    def mark_processed(
+        self,
+        job_id: int,
+        application_id: int | None,
+        mode: OperatorMode,
+        *,
+        channel: str = "",
+        target_url: str = "",
+    ) -> None:
+        norm_channel = channel.strip().lower()
+        self._processed.add((job_id, application_id, norm_channel, mode.value))
+        canon = canonical_form_target(target_url)
+        if canon:
+            self._target_urls.add((norm_channel, canon, mode.value))
 
 
 @dataclass

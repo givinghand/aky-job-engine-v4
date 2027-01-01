@@ -13,4 +13,4 @@ drop function target_key(text, bigint), platform_of(text);
 alter table cv_files drop column damaged_at;
 alter table cv_variants drop column restore_wanted_at;
 alter table manual_actions drop column task_text, drop column task_closed_at;
-delete from schema_migrations where filename = '0019_operational_hardening.sql';
+delete from schema_migrations where version = '0019_operational_hardening';

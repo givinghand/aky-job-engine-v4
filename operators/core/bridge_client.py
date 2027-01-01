@@ -393,6 +393,48 @@ class OperatorBridgeClient:
         )
         return data, files
 
+    # --- Platforms and channels (docs/CHANNELS.md) ---
+
+    def platforms(self) -> list[dict[str, Any]]:
+        """GET /v3/platforms — health of every platform."""
+        return list(self._request("GET", "/v3/platforms", params={"mode": self.config.mode.value})["platforms"])
+
+    def report_platform(self, platform: str, status: str) -> dict[str, Any]:
+        """POST /v3/platforms/status — a wall or a recovery, seen by this operator."""
+        return self._write("/v3/platforms/status", platform=platform, status=status)
+
+    def reserve_submission(
+        self, job_id: int, target_url: str, company: str, title: str, channel_key: str
+    ) -> dict[str, Any]:
+        """POST /v3/submissions — one attempt on one channel; refused when the target was used already."""
+        return self._write(
+            "/v3/submissions",
+            job_id=job_id,
+            target_url=target_url,
+            company=company,
+            title=title,
+            channel_key=channel_key,
+        )
+
+    def submission_documents(self, submission_id: int, fencing_token: int) -> dict[str, Any]:
+        params = {"mode": self.config.mode.value, "fencing_token": fencing_token}
+        return self._request("GET", f"/v3/submissions/{submission_id}/documents", params=params)
+
+    def submission_problem(self, submission_id: int, fencing_token: int, problem: str) -> dict[str, Any]:
+        path = f"/v3/submissions/{submission_id}/document-problem"
+        return self._write(path, fencing_token=fencing_token, problem=problem)
+
+    def submission_submitting(self, submission_id: int, fencing_token: int) -> dict[str, Any]:
+        """The last question before the button. A refusal means: do not press."""
+        return self._write(f"/v3/submissions/{submission_id}/submitting", fencing_token=fencing_token)
+
+    def submission_result(
+        self, submission_id: int, fencing_token: int, outcome: str, receipt: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        extra = {"receipt": receipt} if receipt else {}
+        path = f"/v3/submissions/{submission_id}/result"
+        return self._write(path, fencing_token=fencing_token, outcome=outcome, **extra)
+
     # --- Batches: work that outlives the machine ---
 
     def _write(self, path: str, **fields: Any) -> dict[str, Any]:

@@ -14,6 +14,13 @@ from urllib.parse import urlsplit
 
 from .answers import Question, plan
 from .config import OperatorMode
+from .pdf_upload import accepts_pdf_format
+from .security import (
+    detect_assessment_or_video,
+    detect_closed_posting,
+    detect_external_ats_redirect,
+    sanitize_untrusted_text,
+)
 from .workflow import PortalSubmissionRequest, PortalSubmissionResponse
 
 LOOPBACK = {"127.0.0.1", "localhost"}
@@ -32,27 +39,62 @@ class BrowserPortalSubmitter:
         self._play: Any = None
         self._browser: Any = None
 
+    def _launch_browser(self) -> Any:
+        from playwright.sync_api import Error  # type: ignore[import-not-found]
+
+        attempts: tuple[dict[str, Any], ...] = (
+            {"headless": True},
+            {"channel": "chrome", "headless": True},
+            {"channel": "chrome", "headless": True, "args": ["--no-sandbox", "--disable-dev-shm-usage"]},
+        )
+        for kwargs in attempts:
+            with suppress(Error):
+                return self._play.chromium.launch(**kwargs)
+        raise BrowserUnavailable("NO_BROWSER")
+
+    def _ensure_browser(self) -> Any:
+        """Recover automatically if the headless browser process crashed or closed between jobs."""
+        if self._browser is not None:
+            connected = getattr(self._browser, "is_connected", None)
+            if not callable(connected) or connected():
+                return self._browser
+            with suppress(Exception):
+                self._browser.close()
+            self._browser = None
+        if self._play is None:
+            raise BrowserUnavailable("BROWSER_NOT_STARTED")
+        self._browser = self._launch_browser()
+        return self._browser
+
     def __enter__(self) -> BrowserPortalSubmitter:
         try:
-            from playwright.sync_api import Error, sync_playwright
+            from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
         except ImportError as exc:
             raise BrowserUnavailable("PLAYWRIGHT_MISSING") from exc
         self._play = sync_playwright().start()
-        for channel in (None, "chrome"):  # Playwright's own Chromium, then the Chrome of the machine
-            with suppress(Error):
-                self._browser = self._play.chromium.launch(channel=channel, headless=True)
-                return self
-        self._play.stop()
-        raise BrowserUnavailable("NO_BROWSER")
+        try:
+            self._browser = self._launch_browser()
+        except Exception:
+            self._play.stop()
+            self._play = None
+            raise
+        return self
 
     def __exit__(self, _t: type[BaseException] | None, _e: BaseException | None, _tb: TracebackType | None) -> None:
-        self._browser.close()
-        self._play.stop()
+        if self._browser is not None:
+            with suppress(Exception):
+                self._browser.close()
+            self._browser = None
+        if self._play is not None:
+            with suppress(Exception):
+                self._play.stop()
+            self._play = None
 
     def submit(self, request: PortalSubmissionRequest) -> PortalSubmissionResponse:
         if request.mode is not OperatorMode.DRY_RUN:
             raise RuntimeError("The browser driver works in DRY_RUN only")
-        context = self._browser.new_context()  # a fresh one per job: no cookie goes from one job to the next
+        browser = self._ensure_browser()
+        context = browser.new_context()  # a fresh one per job: no cookie goes from one job to the next
         try:
             context.set_default_timeout(self.timeout_ms)
             context.route(
@@ -60,43 +102,125 @@ class BrowserPortalSubmitter:
             )
             return self._fill(context.new_page(), request)
         finally:
-            context.close()
+            with suppress(Exception):
+                context.close()
+
+    @staticmethod
+    def _scan_questions(page: Any) -> tuple[list[Any], list[Question]]:
+        fields = page.locator("[data-question]")
+        count = fields.count()
+        locators: list[Any] = []
+        questions: list[Question] = []
+        for i in range(count):
+            loc = fields.nth(i)
+            label = sanitize_untrusted_text(
+                str(
+                    loc.evaluate(
+                        "e => (e.closest('label') ? e.closest('label').innerText : (e.getAttribute('aria-label') || e.name || ''))"
+                    )
+                ),
+                max_len=500,
+            )
+            required = bool(loc.evaluate("e => Boolean(e.required)"))
+            locators.append(loc)
+            questions.append(Question(label, required))
+        return locators, questions
 
     def _fill(self, page: Any, request: PortalSubmissionRequest) -> PortalSubmissionResponse:
-        answer = page.goto(f"{self.base_url}/apply/{request.job_id}")
-        if page.locator("[data-code=DUPLICATE_APPLICATION]").count():
-            return PortalSubmissionResponse("ALREADY_APPLIED", http_status=answer.status)
-        if answer.status != 200 or not page.locator("form").count():
-            blocked = "AUTH_REQUIRED" if answer.status == 401 else "GATE_BLOCKED"
-            return PortalSubmissionResponse(blocked, http_status=answer.status, body_text=page.content())
+        target_url = f"{self.base_url}/apply/{request.job_id}"
+        answer = page.goto(target_url)
+        status = answer.status if answer is not None else 0
+        body_html = page.content()
 
-        fields = page.locator("[data-question]")
-        labels = [
-            Question(
-                fields.nth(i).evaluate("e => e.closest('label').innerText").strip(),
-                fields.nth(i).evaluate("e => e.required"),
+        if page.locator("[data-code=DUPLICATE_APPLICATION]").count():
+            return PortalSubmissionResponse("ALREADY_APPLIED", http_status=status, portal_code="ALREADY_APPLIED")
+
+        if detect_closed_posting(status_code=status, body_text=body_html):
+            return PortalSubmissionResponse("CLOSED", http_status=status, body_text=body_html, portal_code="JOB_CLOSED")
+
+        ats_redirect = detect_external_ats_redirect(target_url, str(page.url), body_text=body_html)
+        if ats_redirect:
+            return PortalSubmissionResponse(
+                "GATE_BLOCKED", http_status=status, body_text=body_html, portal_code=ats_redirect
             )
-            for i in range(fields.count())
-        ]
-        todo = plan(tuple(labels), request.answers)
+
+        if status != 200 or not page.locator("form").count():
+            blocked = "AUTH_REQUIRED" if status == 401 else "GATE_BLOCKED"
+            return PortalSubmissionResponse(blocked, http_status=status, body_text=body_html)
+
+        assessment = detect_assessment_or_video(body_html)
+        if assessment:
+            return PortalSubmissionResponse(
+                "GATE_BLOCKED", http_status=status, body_text=body_html, portal_code=assessment
+            )
+
+        # Verify job/form identity before filling anything.
+        form_job_id = page.locator("form").first.get_attribute("data-job-id")
+        if form_job_id and form_job_id.strip() != str(request.job_id):
+            return PortalSubmissionResponse("GATE_BLOCKED", http_status=status, portal_code="JOB_FORM_MISMATCH")
+
+        # Initial form interpretation
+        locators, labels = self._scan_questions(page)
+        todo = plan(tuple(labels), request.answers, request.owner_answered)
         if not todo.complete:
-            return PortalSubmissionResponse("WAITING_USER", questions=todo.ask)
-        for i, q in enumerate(labels):
+            return PortalSubmissionResponse("WAITING_USER", questions=todo.ask, portal_code="UNKNOWN_QUESTION")
+
+        for loc, q in zip(locators, labels, strict=True):
             if q.label in todo.fill:
-                fields.nth(i).fill(f"SIM-ANSWER:{todo.fill[q.label]}")
+                tag = str(loc.evaluate("e => e.tagName.toLowerCase()"))
+                val = f"SIM-ANSWER:{todo.fill[q.label]}"
+                if tag == "select":
+                    loc.select_option(label=val)
+                else:
+                    loc.fill(val)
+
         for name, value in CONTACT.items():
-            page.locator(f"[name={name}]").fill(value)
+            loc = page.locator(f"[name={name}]")
+            if loc.count():
+                loc.fill(value)
+
+        # Re-evaluate form structure after filling (detect conditional / mutated required fields).
+        post_locators, post_labels = self._scan_questions(page)
+        if len(post_labels) != len(labels) or [q.label for q in post_labels] != [q.label for q in labels]:
+            replan = plan(tuple(post_labels), request.answers, request.owner_answered)
+            if not replan.complete:
+                return PortalSubmissionResponse("WAITING_USER", questions=replan.ask, portal_code="FORM_CHANGED")
+            for loc, q in zip(post_locators, post_labels, strict=True):
+                if q.label in replan.fill and not str(loc.input_value()):
+                    loc.fill(f"SIM-ANSWER:{replan.fill[q.label]}")
+
+        # Validate required file format and attach in-memory PDF Buffer, then verify DOM attachment.
+        cv_input = page.locator("input[type=file][name=resume_pdf]")
+        if not cv_input.count():
+            cv_input = page.locator("input[type=file]").first
+        if not cv_input.count():
+            return PortalSubmissionResponse("GATE_BLOCKED", http_status=status, portal_code="MISSING_FILE_INPUT")
+        accept_attr = cv_input.get_attribute("accept")
+        if not accepts_pdf_format(accept_attr):
+            return PortalSubmissionResponse("GATE_BLOCKED", http_status=status, portal_code="UNSUPPORTED_FILE_FORMAT")
+
         cv = request.cv_pdf
-        page.locator("[type=file]").set_input_files(
-            {"name": cv.name, "mimeType": "application/pdf", "buffer": cv.buffer}
+        cv_input.set_input_files(cv.to_playwright_input_file())
+        attached = cv_input.evaluate(
+            "e => e.files && e.files.length ? {name: e.files[0].name, size: e.files[0].size} : null"
         )
+        if not attached or attached.get("name") != cv.name or int(attached.get("size", -1)) != cv.size_bytes:
+            return PortalSubmissionResponse("GATE_BLOCKED", http_status=status, portal_code="FILE_ATTACH_VERIFY_FAILED")
+
+        cover_input = page.locator("input[type=file][name=cover_letter_pdf]")
+        if cover_input.count() and request.cover_letter_pdf is not None:
+            if not accepts_pdf_format(cover_input.get_attribute("accept")):
+                return PortalSubmissionResponse(
+                    "GATE_BLOCKED", http_status=status, portal_code="UNSUPPORTED_FILE_FORMAT"
+                )
+            cover_input.set_input_files(request.cover_letter_pdf.to_playwright_input_file())
 
         request.before_submit()
         # From here on an exception means "unknown", never "not sent".
-        with page.expect_navigation() as answer:
+        with page.expect_navigation() as nav_answer:
             page.locator("button[type=submit]").click()
         # Chrome itself repeats a POST whose connection dropped, so an error page here can mean "the first one arrived".
-        if answer.value is None or answer.value.status != 200:
+        if nav_answer.value is None or nav_answer.value.status != 200:
             raise ConnectionError("NO_ANSWER_AFTER_SUBMIT")
         receipt = page.locator("#receipt")
         if not receipt.count():
@@ -106,4 +230,5 @@ class BrowserPortalSubmitter:
             receipt={"id": receipt.get_attribute("data-receipt"), "kind": "SIMULATED"},
             submitted_attempt_started=True,
             pdf_sha256_echo=receipt.get_attribute("data-sha256"),
+            uploaded_filename=receipt.get_attribute("data-filename"),
         )

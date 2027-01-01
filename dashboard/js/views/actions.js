@@ -1,0 +1,60 @@
+// What the signed-in owner may do from here: answer a form question, say that a session is back, say what happened to an
+// unclear submission, ask for a new look. One narrow function of the database, each step confirmed. Nothing is sent.
+import { card, empty, h, note, num, out, when } from "../ui.js";
+import { label } from "../labels.js";
+
+const ERRORS = {
+  BAD_RECEIPT: "Makbuz numarası geçersiz. Simülasyonda SIM- ile başlamalı, gerçek başvuruda SIM- ile başlamamalı.",
+  BAD_ANSWER: "Cevap boş veya çok uzun.", ALREADY_ANSWERED: "Bu soru zaten cevaplanmış.", RESULT_UNCERTAIN: "Önce başvurunun sonucunu kaydet.",
+  NOT_WAITING_FOR_A_VERDICT: "Bu kayıt artık sonuç beklemiyor.", NOT_WAITING_FOR_A_NEW_LOOK: "Bu iş artık yeniden değerlendirme beklemiyor.",
+  PLATFORM_DISABLED: "Bu platform kapatılmış; panelden açılamaz.", OFFLINE: "Sunucuya ulaşılamadı. Yeniden dene; işlem iki kez yapılmaz.",
+};
+const DONE = { QUEUED_AGAIN: "İş yeniden kuyrukta.", MORE_QUESTIONS: "Cevap kaydedildi, başka soru var.", HEALTHY: "Platform açıldı.", CONFIRMED: "Başvuru doğrulandı olarak kaydedildi.", NOT_SENT: "Gönderilmedi olarak kaydedildi." };
+
+// A button or a small form. The request id stays the same until the step has worked, so a retry never does it twice.
+function step(api, { action, args, question, button, fields = [] }) {
+  let id = crypto.randomUUID(), sent = "";
+  const say = h("p", { class: "error", role: "alert" }), go = h("button", { class: "plain" }, button);
+  return h("form", { class: "act", onsubmit: async (e) => {
+    e.preventDefault();
+    const all = { ...args, ...Object.fromEntries(new FormData(e.target)) };
+    if (!confirm(question)) return;
+    if (sent && sent !== JSON.stringify(all)) id = crypto.randomUUID(); // changed input is a new request
+    sent = JSON.stringify(all);
+    go.disabled = true;
+    say.textContent = "";
+    try {
+      const answer = await api.act(action, { ...all, confirm: true }, id);
+      say.textContent = DONE[answer.state] ?? "Kaydedildi.";
+      setTimeout(() => dispatchEvent(new Event("aky-refresh")), 1200);
+    } catch (x) {
+      say.textContent = ERRORS[x.code] ?? `İşlem tamamlanamadı (${x.code ?? "HATA"}).`;
+      go.disabled = false;
+    }
+  } }, fields, go, say);
+}
+
+const field = (title, el) => h("label", { class: "field" }, h("span", {}, title), el);
+const about = (r) => [h("b", {}, r.title), h("small", {}, `${r.company} · ${r.platform ?? ""}`), out(r.url, "İlanı aç")];
+const list = (rows, draw, none) => (rows.length ? h("ul", { class: "lines stack" }, rows.map((r) => h("li", {}, draw(r)))) : empty(none));
+
+export function actions(d, api) {
+  if (!d) return [card("İşlem merkezi", empty("İşlem merkezi henüz veritabanında yok."))];
+  const dry = d.mode === "DRY_RUN";
+  return [
+    card(`Form soruları (${num(d.questions.length)})`, list(d.questions, (q) => [h("p", {}, q.question), about(q),
+      step(api, { action: "answer_question", args: { id: q.id }, button: "Cevabı kaydet", question: "Bu cevap bu başvuru için kaydedilsin ve iş yeniden kuyruğa alınsın mı?",
+        fields: field("Cevabın", h("textarea", { name: "answer", required: true, maxlength: 2000, rows: 2 })) })], "Cevap bekleyen soru yok.")),
+    card(`Platform oturumları (${num(d.platforms.length)})`, list(d.platforms, (p) => [h("b", {}, p.platform), h("small", {}, `${label(p.status)} · bekleyen iş: ${num(p.waiting)}`), h("small", {}, when(p.since)),
+      step(api, { action: "platform_ready", args: { platform: p.platform }, button: "Müdahaleyi tamamladım", question: `${p.platform} için giriş veya doğrulama tamamlandı mı? Bekleyen işler yeniden denenecek.` })], "Müdahale bekleyen platform yok."),
+      d.platforms.length > 0 && note("Bu düğme oturum açmaz, yalnız senin tamamladığını kaydeder. Oturumun operatörde geçerli olduğu doğrulanmış değildir.")),
+    card(`Sonucu belirsiz başvurular (${num(d.uncertain.length)})`, list(d.uncertain, (r) => [about(r), h("small", {}, when(r.at)),
+      step(api, { action: "reconcile", args: { id: r.submission_id, verdict: "SENT" }, button: "Gitti, makbuzu kaydet", question: "Başvurunun gittiğini portalda veya e-postanda gördün mü?",
+        fields: field(dry ? "Makbuz numarası (simülasyon: SIM-…)" : "Makbuz numarası", h("input", { name: "receipt", required: true, minlength: 3, maxlength: 300 })) }),
+      step(api, { action: "reconcile", args: { id: r.submission_id, verdict: "NOT_SENT" }, button: "Gitmedi", question: "Başvurunun GİTMEDİĞİNDEN emin misin? İş yeniden başvurulabilir hale gelir." })], "Belirsiz sonuç yok."),
+      d.uncertain.length > 0 && note("Emin olmadan \"Gitmedi\" deme.")),
+    card(`Yeniden değerlendirme (${num(d.handoffs.length)})`, list(d.handoffs, (r) => [about(r), h("small", {}, label(r.reason)),
+      step(api, { action: "requeue", args: { id: r.application_id }, button: "Yeniden değerlendir", question: "Bu iş yeniden operatör kuyruğuna alınsın mı?" })], "Sana devredilmiş iş yok.")),
+    d.history.length > 0 && card("Panelden yaptıkların", h("ul", { class: "plainlist" }, d.history.map((x) => h("li", {}, `${x.action} ${x.target}: ${x.state ?? ""} · `, when(x.at))))),
+  ];
+}

@@ -1568,6 +1568,25 @@ components:
         counters:
           type: object
           description: REAL and SIMULATED results, never in one number
+        waiting_platforms:
+          type: array
+          description: Platforms whose jobs are kept back, with the number waiting
+          items:
+            type: object
+            additionalProperties: false
+            required: [platform, status, waiting]
+            properties:
+              platform:
+                type: string
+              status:
+                type: string
+              waiting:
+                type: integer
+        recovering:
+          type: array
+          description: Open platforms that are not yet marked healthy again
+          items:
+            type: string
     BatchItem:
       type: object
       additionalProperties: false
@@ -1591,6 +1610,20 @@ components:
         busy:
           type: boolean
           description: A lease is still open on this job
+        channel_key:
+          type: string
+          description: Platform of the address, the channel this attempt counts for
+        channel:
+          type: string
+          description: Same value as channel_key
+        target_channel:
+          type: string
+          description: Same value as channel_key
+        owner_answers:
+          type: array
+          description: Form questions of this job that the owner answered; the answers are not sent
+          items:
+            type: string
     BatchPause:
       type: object
       additionalProperties: false
@@ -1660,10 +1693,11 @@ components:
           type: integer
         code:
           type: string
-          enum: [CAPTCHA, MFA, LOGIN_REQUIRED, ACCESS_DENIED, UNSUPPORTED_AUTH, UNKNOWN_QUESTION, FORM_NOT_UNDERSTOOD, ALREADY_APPLIED]
+          enum: [CAPTCHA, MFA, LOGIN_REQUIRED, ACCESS_DENIED, UNSUPPORTED_AUTH, UNKNOWN_QUESTION, FORM_NOT_UNDERSTOOD, ALREADY_APPLIED,
+                 EXTERNAL_ATS_REDIRECT, ASSESSMENT_OR_VIDEO_REQUIRED, JOB_FORM_MISMATCH, FORM_CHANGED, UNSUPPORTED_FILE_FORMAT]
         questions:
           type: array
-          description: Only with UNKNOWN_QUESTION
+          description: With UNKNOWN_QUESTION, or with FORM_CHANGED when the new fields need an answer
           minItems: 1
           maxItems: 20
           items:

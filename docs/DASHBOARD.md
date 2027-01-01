@@ -1,6 +1,6 @@
 # Kontrol paneli
 
-Telefon ve bilgisayar için tek sayfa: <https://givinghand.github.io/aky-job-engine-v4/>. Yalnız okur. Motor açmaz, başvuru göndermez, dosya silmez.
+Telefon ve bilgisayar için tek sayfa: <https://givinghand.github.io/aky-job-engine-v4/>. Motor açmaz, kip değiştirmez, başvuru göndermez, dosya silmez. Yazdığı tek şey aşağıdaki *İşlem merkezi* adımlarıdır.
 
 | Bölüm | İçerik |
 |---|---|
@@ -10,6 +10,17 @@ Telefon ve bilgisayar için tek sayfa: <https://givinghand.github.io/aky-job-eng
 | Şirketler | Katalog, kariyer sayfasına erişim, bulunan ilan, hata geçmişi, ilan kaynakları |
 | Motorlar | On motorun istenen ve gerçek durumu, son koşu, sınır, sıradaki çalışma, Antigravity komutu |
 | CV'ler | Paketler, saklama süreleri, depolama, temizleme koşuları, 2 dakikalık belge bağlantısı |
+
+## İşlem merkezi (Müdahale sayfası)
+
+| Adım | Ne yapar |
+|---|---|
+| Form sorusunu cevapla | Cevap veritabanında o başvuru için saklanır, iş yeniden kuyruğa girer |
+| Müdahaleyi tamamladım | Platformu `HEALTHY` yapar, giriş duvarında durmuş işleri kuyruğa alır |
+| Gitti, makbuzu kaydet / Gitmedi | Sonucu belirsiz başvuruyu kapatır. Simülasyonda makbuz `SIM-` ile başlar |
+| Yeniden değerlendir | Sana devredilmiş işi operatör kuyruğuna geri alır |
+
+Tümü `public.aky_owner` fonksiyonundan geçer: davetli ve oturumu açık sahip (`dashboard_allowed()`), onay penceresi (`confirm`), tekrar çalışmayan istek kimliği, `owner_actions` geçmişi ve `audit_log`. Tablolara doğrudan yazma yetkisi verilmez.
 
 ## İlk giriş
 
@@ -23,7 +34,7 @@ Telefon ve bilgisayar için tek sayfa: <https://givinghand.github.io/aky-job-eng
 Sayfanın kendisi herkese açıktır ve veri taşımaz. Veri şu kapılardan geçer:
 
 1. Supabase Auth hesabı. `auth.users` üstündeki tetikleyici, davet edilmemiş hiçbir adrese hesap açtırmaz.
-2. `public.aky_dashboard(görünüm, filtre)`: tarayıcının çağırabildiği tek fonksiyon, anonime kapalı. Yalnız okuma yetkisi olan `aky_dashboard` rolüyle çalışır.
+2. `public.aky_dashboard(görünüm, filtre)`: okuma fonksiyonu, anonime kapalı (yazan tek fonksiyon `aky_owner`, yukarıda). Yalnız okuma yetkisi olan `aky_dashboard` rolüyle çalışır.
 3. Her tabloda satır kuralı. Davetli kullanıcı kimliğini, iptal edilmediğini ve oturumun hâlâ açık olduğunu yeniden sorar.
 4. E-posta adresleri, mektup metinleri, token ve onay tabloları bu role hiç verilmez.
 5. Özel alanda yalnız `jobs/<ilan>/v<sürüm>/` altındaki PDF ve DOCX dosyaları imzalanabilir. Profil ve yedekler imzalanamaz.

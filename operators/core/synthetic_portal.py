@@ -92,26 +92,59 @@ def _form_page(state: SyntheticPortalState, job: str) -> tuple[int, str]:
         return 403, _page("<h1>Verify you are human</h1><div class=h-captcha></div>")
     if fault == "expired":
         return 401, _page("<h1>Session expired</h1>")
+    if fault == "closed":
+        return 410, _page("<h1>This posting has closed</h1><p>No longer accepting applications.</p>")
+    if fault == "external_redirect":
+        return 200, _page(
+            "<h1>External application portal</h1>"
+            "<a data-external-ats='https://example.myworkdayjobs.com/jobs/1' href='https://example.myworkdayjobs.com/jobs/1'>"
+            "Apply on Workday</a>"
+        )
     if fault == "duplicate" or job in state.submitted_jobs:
         return 409, _page("<h1>You have already applied</h1><p data-code=DUPLICATE_APPLICATION>")
     rows = "".join(
         f"<label>{html.escape(q['label'])}<input name='q{i}' data-question {'required' if q.get('required', True) else ''}></label>"
         for i, q in enumerate(state.questions.get(job, []))
     )
+    form_job_id = "999999" if fault == "wrong_job" else html.escape(job)
+    accept_attr = " accept='.docx'" if fault == "bad_format" else " accept='.pdf,application/pdf'"
+    extra_notice = (
+        "<p class='gate-notice'>Recorded video interview required (HireVue) and online coding assessment required.</p>"
+        if fault == "assessment"
+        else ""
+    )
+    mutation_script = (
+        "<script>"
+        "document.querySelector('[name=candidate_name]').addEventListener('input', function(){"
+        "  if (!document.querySelector('[name=q_dynamic]')) {"
+        "    var lbl = document.createElement('label');"
+        "    lbl.innerHTML = 'Unexpected dynamic relocation bonus requirement<input name=\"q_dynamic\" data-question required>';"
+        "    document.querySelector('form').insertBefore(lbl, document.querySelector('button[type=submit]'));"
+        "  }"
+        "});"
+        "</script>"
+        if fault == "form_change"
+        else ""
+    )
     return 200, _page(
-        f"<h1>Synthetic application</h1><form method=post enctype=multipart/form-data action='/apply/{html.escape(job)}'>"
+        f"<h1>Synthetic application</h1>{extra_notice}"
+        f"<form data-job-id='{form_job_id}' method=post enctype=multipart/form-data action='/apply/{html.escape(job)}'>"
         "<label>Full name<input name=candidate_name data-contact required></label>"
         "<label>E-mail<input name=candidate_email type=email data-contact required></label>"
-        f"<label>CV<input name=resume_pdf type=file required></label>{rows}<button type=submit>Submit</button></form>"
+        f"<label>CV<input name=resume_pdf type=file{accept_attr} required></label>{rows}"
+        f"<button type=submit>Submit</button></form>{mutation_script}"
     )
 
 
 def _form_answer(state: SyntheticPortalState, job: str, content_type: str, raw: bytes) -> tuple[int, str]:
+    fault = state.faults.get(job, "")
+    if fault == "upload_500":
+        return 500, _page("<h1>Internal portal upload error</h1>")
     try:
         fields, files = _parse_multipart(content_type, raw)
     except ValueError:
         return 400, _page("<h1>Bad form</h1>")
-    pdf = files.get("resume_pdf", ("", b""))[1]
+    filename, pdf = files.get("resume_pdf", ("", b""))
     if not pdf.startswith(b"%PDF-") or b"%%EOF" not in pdf[-1024:]:
         return 422, _page("<h1>The CV is not a PDF</h1>")
     missing = [
@@ -128,13 +161,18 @@ def _form_answer(state: SyntheticPortalState, job: str, content_type: str, raw: 
         state.receipts[receipt] = {
             "receipt_id": receipt,
             "job_id": job,
+            "pdf_filename": filename,
             "pdf_sha256": sha,
             "answers": {k: v for k, v in fields.items() if k.startswith("q")},
             "real_application_sent": False,
         }
-    if state.faults.get(job) == "lost_answer":
+    if fault == "lost_answer":
         return 0, ""
-    return 200, _page(f"<h1>Received</h1><p id=receipt data-receipt='{receipt}' data-sha256='{sha}'>{receipt}</p>")
+    echo_sha = "0" * 64 if fault == "wrong_echo_sha" else sha
+    return 200, _page(
+        f"<h1>Received</h1><p id=receipt data-receipt='{receipt}' data-sha256='{echo_sha}' "
+        f"data-filename='{html.escape(filename)}'>{receipt}</p>"
+    )
 
 
 @dataclass
@@ -144,7 +182,7 @@ class SyntheticPortalState:
     receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
     submitted_jobs: set[str] = field(default_factory=set)
     audit_events: list[dict[str, Any]] = field(default_factory=list)
-    # job -> questions of its form, and job -> what goes wrong: captcha | expired | lost_answer | duplicate
+    # job -> questions of its form, and job -> synthetic fault name
     questions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     faults: dict[str, str] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)

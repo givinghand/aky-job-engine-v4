@@ -181,6 +181,13 @@ def handler(p: Project) -> type:
                     return self.answer(200, p.ask("select public.aky_dashboard(p_view => %s, p_args => %s) as r", (body["p_view"], json.dumps(body["p_args"])), claims)[0]["r"])  # fmt: skip
                 except psycopg.errors.InsufficientPrivilege as exc:
                     return self.answer(403, {"code": "42501", "message": exc.diag.message_primary})
+            if url.path == "/rest/v1/rpc/aky_owner":
+                try:
+                    return self.answer(200, p.ask("select public.aky_owner(%s, %s, %s) as r", (body["p_action"], json.dumps(body["p_args"]), body["p_request"]), claims)[0]["r"])  # fmt: skip
+                except psycopg.errors.InsufficientPrivilege as exc:
+                    return self.answer(403, {"code": "42501", "message": exc.diag.message_primary})
+                except psycopg.errors.RaiseException as exc:
+                    return self.answer(400, {"code": "P0001", "message": exc.diag.message_primary})
             if m := re.match(r"/storage/v1/object/sign/aky-private/(.+)", url.path):
                 if not p.ask("select 1 from storage.objects where bucket_id = 'aky-private' and name = %s", (m[1],), claims):  # fmt: skip
                     return self.answer(400, {"message": "Object not found"})

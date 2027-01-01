@@ -120,8 +120,12 @@ class RehearsalBridge:
     ) -> dict[str, Any]:
         del fencing_token, expected_revision, observed_at, source, application_id
         sim = receipt is not None and str(receipt["id"]).startswith("SIM-")
-        if not self._held(job_id, lease_id)["submitting"] or (outcome == "APPLIED_CONFIRMED" and not sim):
+        needs_submitting = outcome in {"APPLIED_CONFIRMED", "SUBMITTED_UNVERIFIED"}
+        if (needs_submitting and not self._held(job_id, lease_id)["submitting"]) or (
+            outcome == "APPLIED_CONFIRMED" and not sim
+        ):
             raise BridgeConflictError(409, "SUBMITTING_NOT_ANNOUNCED")
+        self._held(job_id, lease_id)
         self._end(job_id, outcome)
         return {}
 
