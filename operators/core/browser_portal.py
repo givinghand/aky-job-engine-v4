@@ -161,7 +161,7 @@ class BrowserPortalSubmitter:
 
         # Initial form interpretation
         locators, labels = self._scan_questions(page)
-        todo = plan(tuple(labels), request.answers)
+        todo = plan(tuple(labels), request.answers, request.owner_answered)
         if not todo.complete:
             return PortalSubmissionResponse("WAITING_USER", questions=todo.ask, portal_code="UNKNOWN_QUESTION")
 
@@ -182,7 +182,7 @@ class BrowserPortalSubmitter:
         # Re-evaluate form structure after filling (detect conditional / mutated required fields).
         post_locators, post_labels = self._scan_questions(page)
         if len(post_labels) != len(labels) or [q.label for q in post_labels] != [q.label for q in labels]:
-            replan = plan(tuple(post_labels), request.answers)
+            replan = plan(tuple(post_labels), request.answers, request.owner_answered)
             if not replan.complete:
                 return PortalSubmissionResponse("WAITING_USER", questions=replan.ask, portal_code="FORM_CHANGED")
             for loc, q in zip(post_locators, post_labels, strict=True):

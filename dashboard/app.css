@@ -189,3 +189,8 @@ button:disabled { opacity: .5; cursor: default; }
 }
 @media (prefers-reduced-motion: reduce) { .busy .i { animation: none; } }
 @media (forced-colors: active) { .bar, .track i { fill: CanvasText; background: CanvasText; } }
+.act { display: grid; gap: 8px; justify-items: start; padding-top: 6px; }
+.act textarea, .act input { width: 100%; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.act .field { width: 100%; }
+.act .error:empty { display: none; }
+.lines.stack li { display: grid; gap: 4px; justify-content: stretch; }

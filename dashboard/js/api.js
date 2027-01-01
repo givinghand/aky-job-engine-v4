@@ -106,6 +106,10 @@ export async function view(name, args = {}) {
   return { at: new Date(at), data };
 }
 
+export function act(name, args = {}, request = null) {
+  return withSession("POST", "/rest/v1/rpc/aky_owner", { p_action: name, p_args: args, p_request: request });
+}
+
 export async function fileLink(path) {
   if (!/^jobs\/\d+\/v\d+\/[A-Za-z0-9_]+\.(pdf|docx)$/.test(path)) throw new ApiError("BAD_PATH");
   const { signedURL } = await withSession("POST", `/storage/v1/object/sign/aky-private/${path}`, { expiresIn: LINK_SECONDS });

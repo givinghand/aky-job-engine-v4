@@ -132,10 +132,12 @@ if (code) {
 for (const e of ["pointerdown", "keydown"]) addEventListener(e, api.touch, { passive: true });
 addEventListener("hashchange", () => { scrollTo(0, 0); show().then(() => shell?.main.focus({ preventScroll: true })); });
 addEventListener("online", () => shell && show(true));
+addEventListener("aky-refresh", () => shell && show(true));
 addEventListener("storage", (e) => { if (e.key === "aky-panel-session" && !e.newValue && shell && !api.signedIn()) end(); });
+const typing = () => [...app.querySelectorAll("input:not([type=checkbox]), textarea")].some((e) => e.value); // a redraw would wipe it
 const tick = () => {
   if (api.idle()) return end("30 dakika işlem yapılmadığı için oturum kapatıldı.");
-  if (document.visibilityState === "visible" && shell && route().page.live && Date.now() - (seen.get(location.hash)?.got ?? Date.now()) > REFRESH_MS) show();
+  if (document.visibilityState === "visible" && shell && !typing() && route().page.live && Date.now() - (seen.get(location.hash)?.got ?? Date.now()) > REFRESH_MS) show();
 };
 setInterval(tick, 30_000);
 document.addEventListener("visibilitychange", tick);

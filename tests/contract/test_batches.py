@@ -116,7 +116,8 @@ def test_only_permitted_portals_get_into_a_batch(jobs, secret):
 
 def test_the_list_carries_no_personal_data_and_no_answer(jobs, secret):
     batch = Machine(jobs, secret).open()
-    assert set(batch["items"][0]) == {"job_id", "revision", "url", "attempts", "outcome", "code", "busy"}
+    assert set(batch["items"][0]) == {"job_id", "revision", "url", "attempts", "outcome", "code", "busy",
+        "channel_key", "channel", "target_channel", "owner_answers"}  # fmt: skip
     assert set(batch["answers"].values()) == {"APPROVED", "ASK_OWNER"}
     bank = json.loads((ROOT / "examples/profile/approved_answer_bank.json").read_text(encoding="utf-8"))
     stored = db.scalar(jobs, "select string_agg(k::text, ' ') from answer_keys k")

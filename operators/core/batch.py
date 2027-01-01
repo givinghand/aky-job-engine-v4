@@ -16,10 +16,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+import httpx
+
 from .auth import AuthRegistry, AuthStatus, SecurityGateKind
 from .bridge_client import ApplicationPack, BridgeConflictError, BridgeError, LeaseHandle, PackFile
 from .config import OperatorMode
 from .pdf_upload import InMemoryPdfPayload, PdfValidationError, is_pack_expired, verify_v18_pack_pdfs
+from .platform_state import DETAIL_CODES, PERSON_NEEDED, WALL_STATUS, handoff_code, platform_key, tell
 from .workflow import (
     DuplicateApplicationGuard,
     PortalSubmissionRequest,
@@ -39,6 +42,7 @@ GATES = {
 }
 DEFERRED_PACK_CODES = frozenset({"NOT_READY", "PACK_STALE", "NEEDS_JD"})
 SIGNED_URL_EXPIRED_STATUSES = frozenset({400, 401, 403, 404, 410})
+USED_TARGET_CODES = frozenset({"TARGET_ALREADY_USED", "CHANNEL_ALREADY_USED"})
 
 
 class BatchBridge(Protocol):
@@ -91,6 +95,7 @@ class BatchReport:
     by_hand: dict[str, int] = field(default_factory=dict)
     counters: dict[str, Any] = field(default_factory=dict)
     halted_platforms: list[str] = field(default_factory=list)
+    waiting_platforms: list[dict[str, Any]] = field(default_factory=list)  # kept back by the bridge, across runs
     platform_notices: list[dict[str, str]] = field(default_factory=list)
     left: int = 0
     seconds: float = 0.0
@@ -139,10 +144,15 @@ class BatchOperator:
                 batch = self.bridge.open_batch(max_jobs)
                 report.resumed = report.resumed or batch["resumed"] > 0
                 report.by_hand, report.counters = batch["by_hand"], batch["counters"]
+                report.waiting_platforms = list(batch.get("waiting_platforms", []))
                 todo = [i for i in batch["items"] if i["outcome"] is None]
                 if not todo:
                     report.state = "DONE"
                     report.code = "NO_JOB_ON_A_PERMITTED_PORTAL" if batch["by_hand"] and not report.jobs else ""
+                    if report.waiting_platforms:
+                        needs_person = any(w["status"] in PERSON_NEEDED for w in report.waiting_platforms)
+                        report.state = "PAUSED"
+                        report.code = "PLATFORM_AUTH_REQUIRED" if needs_person else "PLATFORM_WAITING"
                     break
 
                 def _item_paused_platform(it: dict[str, Any]) -> bool:
@@ -192,7 +202,9 @@ class BatchOperator:
         if report.state != "DONE":
             done = {j["job_id"] for j in report.jobs if j["final"]}
             report.left = sum(i["outcome"] is None and i["job_id"] not in done for i in batch.get("items", []))
-        report.halted_platforms = sorted(self.auth.halted_platforms.keys())
+        report.halted_platforms = sorted(
+            set(self.auth.halted_platforms) | {str(w["platform"]) for w in report.waiting_platforms}
+        )
         report.platform_notices = [
             {"platform": n.platform, "status": n.status.value, "gate": n.gate.value, "reason": n.reason}
             for n in self.auth.owner_notices
@@ -235,10 +247,14 @@ class BatchOperator:
             outcome, code, detail_code = self._apply(
                 item, batch, lease, before_submit, paused_platforms, deferred_cv_jobs
             )
+            if outcome == "SKIPPED":
+                skipped_jobs.add(job)
             self._note(report, job, outcome, code, detail_code=detail_code)
         except Exception as exc:  # of this job only; the message can hold page text, so only its code goes on
             code = exc.code if isinstance(exc, BridgeError) else type(exc).__name__
             outcome = "UNCERTAIN" if pressed else "RETRY_LATER"
+            if not pressed and isinstance(exc, (ConnectionError, TimeoutError, httpx.TransportError)):
+                tell(self.bridge, str(item.get("channel_key") or platform_key(apply_url)), "NETWORK_ERROR")
             try:
                 self.bridge.release(
                     job,
@@ -304,7 +320,8 @@ class BatchOperator:
 
         apply_url = str(item["url"])
         platform = infer_platform(apply_url)
-        channel = str(item.get("channel") or platform)
+        channel = str(item.get("channel_key") or item.get("channel") or platform)
+        health_key = str(item.get("channel_key") or platform_key(apply_url))
         self.auth.permit_public_form(platform)  # the bridge puts only jobs on permitted portals into a batch
         access = self.auth.resolve(platform, target_url=apply_url)
         if not access.can_proceed:  # this portal showed a wall a moment ago: its other jobs do not knock again
@@ -321,6 +338,13 @@ class BatchOperator:
                 self.bridge.release(*held, reason="NOT_STARTED")
                 deferred_cv_jobs.add(job)
                 return "RETRY_LATER", "CV_NOT_READY_DEFERRED", exc.code
+            if exc.code.startswith("PLATFORM_"):  # another run or operator met a wall there: nothing is tried
+                self.bridge.release(*held, reason="NOT_STARTED")
+                paused_platforms.add(platform)
+                return "PLATFORM_PAUSED", exc.code, ""
+            if exc.code in USED_TARGET_CODES:
+                self.bridge.release(*held, reason="NOT_STARTED")
+                return "SKIPPED", "DUPLICATE_TARGET_PREVENTED", exc.code
             raise
 
         if self.duplicate_guard.is_duplicate(
@@ -344,6 +368,7 @@ class BatchOperator:
                 answers=batch["answers"],
                 expected_title=str(item.get("title", "")),
                 channel=channel,
+                owner_answered=tuple(str(q) for q in item.get("owner_answers", ())),
             )
         )
         if not answer.submitted_attempt_started:
@@ -358,10 +383,19 @@ class BatchOperator:
                 )
                 return "CLOSED", "JOB_CLOSED", ""
             code, detail = self._wall(platform, answer)
-            if code == "LOGIN_REQUIRED":
+            specific = handoff_code(code, detail)
+            questions = answer.questions if specific in {"UNKNOWN_QUESTION", "FORM_CHANGED"} else ()
+            try:
+                self.bridge.handoff(*held, specific, questions)
+            except BridgeError as exc:  # a bridge without the detailed codes takes the general one
+                if exc.code != "BAD_CODE" or specific == code:
+                    raise
+                specific = code
+                self.bridge.handoff(*held, code, answer.questions if code == "UNKNOWN_QUESTION" else ())
+            if code in WALL_STATUS:
                 paused_platforms.add(platform)
-            self.bridge.handoff(*held, code, answer.questions if code == "UNKNOWN_QUESTION" else ())
-            return "HANDOFF", code, detail
+                tell(self.bridge, health_key, WALL_STATUS[code])
+            return "HANDOFF", specific, detail
 
         if answer.outcome == "APPLIED_CONFIRMED" and answer.pdf_sha256_echo != cv.sha256:
             raise PdfValidationError("UPLOADED_CV_DIFFERS")  # after the button: goes to a person as UNCERTAIN
@@ -387,6 +421,8 @@ class BatchOperator:
             job, pack.application_id, self.mode, channel=channel, target_url=pack.apply_url
         )
         self.duplicate_guard.mark_processed(job, None, self.mode, channel=channel, target_url=pack.apply_url)
+        if health_key in batch.get("recovering", ()):
+            tell(self.bridge, health_key, "HEALTHY")
         return outcome, "", ""
 
     def _wall(self, platform: str, answer: PortalSubmissionResponse) -> tuple[str, str]:
@@ -415,7 +451,7 @@ class BatchOperator:
     ) -> None:
         final = final and outcome not in {"RETRY_LATER", "PLATFORM_PAUSED", "SKIPPED"}
         entry: dict[str, Any] = {"job_id": job, "outcome": outcome, "code": code, "final": final}
-        if detail_code and detail_code != code:
+        if detail_code and (detail_code != code or detail_code in DETAIL_CODES):
             entry["detail_code"] = detail_code
         report.jobs.append(entry)
         report.simulated[outcome.lower()] += 1

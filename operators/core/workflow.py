@@ -49,6 +49,7 @@ class PortalSubmissionRequest:
     answers: dict[str, str] = field(default_factory=dict)  # name of an approved answer -> APPROVED | ASK_OWNER
     expected_title: str = ""
     channel: str = ""
+    owner_answered: tuple[str, ...] = ()  # questions of this job that the owner answered
 
 
 @dataclass(frozen=True)

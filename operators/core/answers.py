@@ -54,13 +54,16 @@ def match(label: str) -> str | None:
     return hits[0] if len(hits) == 1 else None
 
 
-def plan(questions: tuple[Question, ...], states: dict[str, str]) -> Plan:
+def plan(questions: tuple[Question, ...], states: dict[str, str], owner_answered: tuple[str, ...] = ()) -> Plan:
     """An optional question without an approved answer stays empty. A required one stops the form."""
     fill: dict[str, str] = {}
     ask: list[dict[str, str | None]] = []
     for q in questions:
         key = match(q.label)
-        if key and states.get(key) == "APPROVED":
+        label = sanitize_untrusted_text(q.label, max_len=300)
+        if label in owner_answered and not contains_prompt_injection(label):  # this very question, by the owner
+            fill[q.label] = key or "owner_answer"
+        elif key and states.get(key) == "APPROVED":
             fill[q.label] = key
         elif q.required:
             ask.append({"question": sanitize_untrusted_text(q.label, max_len=300), "key": key})

@@ -68,7 +68,7 @@ class FormPortalSubmitter:
 
         found = re.findall(r"<label>([^<]*)<input name='(q\d+)' data-question (required)?", page.text)
         labels = [(name, Question(html.unescape(text), bool(need))) for text, name, need in found]
-        todo = plan(tuple(q for _, q in labels), request.answers)
+        todo = plan(tuple(q for _, q in labels), request.answers, request.owner_answered)
         if not todo.complete:
             return PortalSubmissionResponse("WAITING_USER", questions=todo.ask, portal_code="UNKNOWN_QUESTION")
         fields = CONTACT | {name: f"SIM-ANSWER:{todo.fill[q.label]}" for name, q in labels if q.label in todo.fill}

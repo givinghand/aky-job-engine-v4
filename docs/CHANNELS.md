@@ -33,7 +33,17 @@ Rezervasyon 15 dakikadır. Düğmeden önce biterse yer boşalır; düğmeden so
 | 3 | `SESSION_EXPIRED`, `AUTH_REQUIRED`, `MFA_REQUIRED`, `CAPTCHA_REQUIRED`, `ACCOUNT_RESTRICTED`, `ACCESS_NOT_PERMITTED` | Kendiliğinden denenmez; platform + durum başına tek görev |
 | | `DISABLED` | Yalnız sahibi: `select aky.platform_report('indeed', 'DISABLED', 'owner');` Operatör açamaz |
 
-Operatör giriş yapıldıktan sonra `HEALTHY` bildirir; bekleyen işler yeniden rezerve edilebilir ve görev kapanır. Platform şifresi hiçbir yere yazılmaz.
+Giriş yapıldıktan sonra sahibi panelde **Müdahaleyi tamamladım** der (ya da operatör `HEALTHY` bildirir). Görev kapanır, giriş duvarında durmuş işler (`GATE_LOGIN_REQUIRED`, `GATE_MFA`, `GATE_CAPTCHA`) yeniden kuyruğa girer. Bu bir oturum açma değildir ve oturumun operatörde geçerli olduğunu doğrulamaz. Platform şifresi hiçbir yere yazılmaz.
+
+## Toplu iş, kanal ve ayrıntılı kodlar (0020)
+
+- `POST /v3/batches` her öğede `channel_key` (= `channel`, `target_channel`: adresin platformu) ve `owner_answers` (sahibinin cevapladığı soruların metni, cevap değil) döner. Yanıtta `waiting_platforms` ve `recovering` vardır.
+- Kapalı platformun işi listeye alınmaz; açık listedeyse `SKIPPED / PLATFORM_<durum>` olur ve platform açılınca hemen geri gelir. Diğer platformlar sürer.
+- `POST /v3/submissions` isteğe bağlı `channel_key` / `target_channel` alır; adresin platformundan farklıysa `CHANNEL_MISMATCH`.
+- `handoff` kodlarına eklenenler: `EXTERNAL_ATS_REDIRECT`, `ASSESSMENT_OR_VIDEO_REQUIRED`, `JOB_FORM_MISMATCH`, `FORM_CHANGED` (yeni soru varsa `questions` ile), `UNSUPPORTED_FILE_FORMAT`. Eski kodlar aynen geçerlidir.
+- İş bazlı yolda düğmeye basılır basılmaz (ya da sonuç belirsiz kalınca) aynı defterde satır açılır; böylece başka kanal aynı gerçek hedefe gönderemez.
+
+Operatör komutları: `apply-channel`, `platforms`.
 
 ## Todoist
 

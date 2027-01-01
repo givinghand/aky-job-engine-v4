@@ -357,7 +357,7 @@ def test_real_browser_dynamic_form_mutation_and_crash_recovery(allow_loopback_ht
             assert report.state == "DONE"
             # Job 1 mutated DOM with unexpected required field -> stopped BEFORE submit!
             assert bridge.items[1]["outcome"] == "HANDOFF"
-            assert bridge.items[1]["code"] == "UNKNOWN_QUESTION"
+            assert bridge.items[1]["code"] == "FORM_CHANGED"  # a code of the contract since 0020
             assert "1" not in portal.state.submitted_jobs
             # Jobs 2 & 3 succeeded after browser auto-relaunched cleanly!
             assert bridge.items[2]["outcome"] == "APPLIED_CONFIRMED"

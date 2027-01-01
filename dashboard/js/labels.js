@@ -13,6 +13,9 @@ const TEXT = {
   ADDRESS_NAMED_IN_POSTING: "İlan başvuru e-postası veriyor", AUTHORISED_API: "İzinli API", PORTAL_CHECKED: "İzinli portal", PLATFORM_FORBIDS_AUTOMATION: "Platform otomasyonu yasaklıyor", BOT_CHECK_ON_FORM: "Formda bot denetimi (CAPTCHA) var",
   PORTAL_NOT_CHECKED: "Portal izinli listede değil", NOT_CLASSIFIED: "Kanal belirlenmedi", ACCOUNT_REQUIRED: "Başvuru için portalda hesap gerekiyor", GATE_CAPTCHA: "CAPTCHA çıktı", GATE_MFA: "İki adımlı doğrulama istendi", GATE_LOGIN_REQUIRED: "Oturum açmak gerekiyor", GATE_ACCESS_DENIED: "Erişim reddedildi",
   GATE_UNSUPPORTED_AUTH: "Desteklenmeyen giriş yöntemi", GATE_FORM_NOT_UNDERSTOOD: "Form anlaşılamadı", GATE_ALREADY_APPLIED: "Portal başvuru zaten var diyor",
+  GATE_EXTERNAL_ATS_REDIRECT: "Başka bir başvuru sistemine yönlendiriyor", GATE_ASSESSMENT_OR_VIDEO_REQUIRED: "Sınav, video veya kimlik doğrulama istiyor", GATE_JOB_FORM_MISMATCH: "Form başka bir ilana ait", GATE_FORM_CHANGED: "Form değişti", GATE_UNSUPPORTED_FILE_FORMAT: "Form PDF kabul etmiyor",
+  EXTERNAL_ATS_REDIRECT: "Başka bir başvuru sistemine yönlendiriyor", ASSESSMENT_OR_VIDEO_REQUIRED: "Sınav, video veya kimlik doğrulama istiyor", JOB_FORM_MISMATCH: "Form başka bir ilana ait", FORM_CHANGED: "Form değişti", UNSUPPORTED_FILE_FORMAT: "Form PDF kabul etmiyor",
+  RESUMED_AFTER_INTERVENTION: "Müdahaleden sonra yeniden kuyrukta", REQUEUED_BY_OWNER: "Sen yeniden kuyruğa aldın",
   // what waits for the owner
   APPLY_BY_HAND: "Elle başvuru yap", ANSWER_NEEDED: "Form cevabı eksik", AGENT_QUESTION: "Formda onaylı cevabı olmayan soru", CHECK_RECEIPT: "Başvurunun gittiğini kontrol et", GMAIL_REAUTHORISE: "Gmail bağlantısını yenile",
   FULL_TEXT_NEEDED: "İlanın tam metni gerekli", INTERVIEW: "Mülakat daveti", INBOX_INTERVIEW: "Mülakat daveti", INBOX_REPLY: "Firmadan yanıt", INBOX_REJECTION: "Ret yanıtı",

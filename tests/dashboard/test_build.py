@@ -66,10 +66,10 @@ def test_no_way_for_text_to_become_code():
     )
 
 
-def test_the_panel_has_no_writing_call():
-    """The first release only reads. The three calls that change something concern the person's own session and password."""
+def test_the_panel_writes_through_one_narrow_function_only():
+    """Reading, the person's own session and password, and `aky_owner`: the confirmed steps of the owner (migration 0020)."""
     text = "".join(p.read_text(encoding="utf-8") for p in SOURCE if p.suffix == ".js")
     paths = set(re.findall(r"[\"`](/(?:auth|rest|storage)/v1/[\w/$-]*)", text))
     assert paths == {"/auth/v1/token", "/auth/v1/verify", "/auth/v1/user", "/auth/v1/logout",
-                     "/rest/v1/rpc/aky_dashboard", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
+                     "/rest/v1/rpc/aky_dashboard", "/rest/v1/rpc/aky_owner", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
     assert "fetch(" not in text.replace("fetch(SUPABASE_URL + path", "").replace("fetch(e.request)", "")
