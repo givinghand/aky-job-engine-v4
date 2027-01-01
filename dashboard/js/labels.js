@@ -21,6 +21,9 @@ const TEXT = {
   OUTSIDE_SEARCH_AREA: "Arama alanı dışında", NO_WORK_AUTHORIZATION_PATH: "Çalışma izni yolu yok", NEEDS_JD: "Tam metin eksik", SITE_SHARE_UNCLEAR: "Saha payı belirsiz", LANGUAGE_REQUIREMENT: "Dil şartı var", UNKNOWN_LOCATION: "Konum belirsiz",
   WORK_AUTHORIZATION_UNCLEAR: "Çalışma izni belirsiz", WORK_AUTHORIZATION_QUESTION: "Çalışma izni sorusu", LICENCE_REQUIRED: "Lisans veya belge şartı", SENIORITY_UNCLEAR: "Kıdem belirsiz", POSSIBLE_DUPLICATE: "Mükerrer olabilir",
   NO_SPONSORSHIP_STATED: "Sponsorluk verilmiyor", OTHER_DISCIPLINE: "Başka uzmanlık alanı",
+  // platforms
+  HEALTHY: "Sağlıklı", AUTH_REQUIRED: "Giriş gerekli", MFA_REQUIRED: "İki adımlı doğrulama gerekli", CAPTCHA_REQUIRED: "CAPTCHA çözülmeli", RATE_LIMITED: "İstek sınırı", ACCOUNT_RESTRICTED: "Hesap kısıtlı",
+  ACCESS_NOT_PERMITTED: "Erişime izin yok", MAINTENANCE: "Bakımda", SESSION_EXPIRED: "Oturum süresi doldu", PLATFORM_SESSION: "Platform oturumu", PLATFORM_SECURITY: "Hesap güvenliği", CV_PACK_PROBLEM: "CV paketi sorunu",
   // motors
   discovery: "İlan keşfi", career_pages: "Kariyer sayfaları", scoring: "Puanlama", cv: "CV üretimi", api_submission: "API ile başvuru", browser: "Tarayıcı operasyonu", outreach: "Firma iletişimi", inbox: "Gelen kutusu", cleanup: "CV temizleme", audit: "Sistem denetimi",
   discover: "Keşif", process: "Puan, CV, başvuru", watchdog: "Denetim", backup: "Yedek", reconcile: "Mutabakat",
@@ -48,9 +51,9 @@ const TEXT = {
   GMAIL_REAUTH_NEEDED: "Gmail bağlantısı yenilenmeli", SCHEDULE_SLOT_FAILED: "Planlı bir koşu başarısız oldu", SCHEDULER_SILENT: "Zamanlayıcı sessiz", LEASE_UNCERTAIN: "Operatörün sonucu belirsiz", MOTOR_FAILING: "Hata veren motor var", BATCH_WAITING_2H: "Toplu iş 2 saattir bekliyor", CV_ARCHIVE_FAILED: "CV arşivi başarısız", CV_ARCHIVE_LATE: "CV arşivi gecikti",
   STORAGE_OVER_80_PERCENT: "Depolama %80'i geçti", KILL_SWITCH_ON: "Genel durdurma açık", DB_OVER_70_PERCENT: "Veritabanı %70'i geçti", DB_OVER_85_PERCENT: "Veritabanı %85'i geçti",
 };
-const GOOD = "SHORTLISTED APPLIED_CONFIRMED ON OK DONE VERIFIED OUTREACH_SENT RESPONSE_RECEIVED INTERVIEW REPLY APPLICATION_RECEIPT PROTECTED".split(" ");
-const WARN = "REVIEW_REQUIRED WAITING_USER_ANSWER MANUAL_ONLY BLOCKED DEGRADED INTERRUPTED POLICY_BLOCKED UNVERIFIED MISSING DUE FOLLOWUP_DUE SENT STOPPED NO_FILES".split(" ");
-const BAD = "SUBMITTED_UNVERIFIED SUBMITTING SUBMISSION_FAILED DOCUMENTS_FAILED FAILING FAILED ERROR SEND_UNCERTAIN BOUNCE ARCHIVE_FAILED".split(" ");
+const GOOD = "HEALTHY SHORTLISTED APPLIED_CONFIRMED ON OK DONE VERIFIED OUTREACH_SENT RESPONSE_RECEIVED INTERVIEW REPLY APPLICATION_RECEIPT PROTECTED".split(" ");
+const WARN = "AUTH_REQUIRED MFA_REQUIRED CAPTCHA_REQUIRED RATE_LIMITED NETWORK_ERROR MAINTENANCE SESSION_EXPIRED ACCESS_NOT_PERMITTED REVIEW_REQUIRED WAITING_USER_ANSWER MANUAL_ONLY BLOCKED DEGRADED INTERRUPTED POLICY_BLOCKED UNVERIFIED MISSING DUE FOLLOWUP_DUE SENT STOPPED NO_FILES".split(" ");
+const BAD = "ACCOUNT_RESTRICTED SUBMITTED_UNVERIFIED SUBMITTING SUBMISSION_FAILED DOCUMENTS_FAILED FAILING FAILED ERROR SEND_UNCERTAIN BOUNCE ARCHIVE_FAILED".split(" ");
 const WAIT = "DISCOVERED NORMALIZED SCORED TAILORING DOCUMENTS_READY SUBMIT_READY RUNNING READY OPEN SCHEDULED PENDING SENDING OUTREACH_READY".split(" ");
 
 export const label = (code) => TEXT[code] ?? (code ? String(code).replaceAll("_", " ") : "Yok");

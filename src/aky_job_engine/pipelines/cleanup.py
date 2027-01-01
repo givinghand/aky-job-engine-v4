@@ -47,6 +47,13 @@ def _delete(conn: Conn, store: Storage, variant_id: int) -> tuple[int, int]:
     v = one(conn, "select * from cv_packs where variant_id = %s", (variant_id,))
     if v["delete_state"] != "DUE":
         return 0, 0
+    if scalar(
+        conn,
+        """select 1 from submissions where cv_variant_id = %s and dry_run = %s
+           and state in ('RESERVED','SUBMITTING','RECONCILIATION_REQUIRED') limit 1""",
+        (variant_id, v["world"] == "SIMULATED"),
+    ):
+        return 0, 0  # another channel is in the middle of using it, or nobody knows yet
     files = conn.execute(
         "select * from cv_files where variant_id = %s and deleted_at is null for update", (variant_id,)
     ).fetchall()

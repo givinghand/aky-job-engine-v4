@@ -18,8 +18,9 @@ from typing import Any
 
 from ..adapters.storage import Storage
 from ..database import Conn, audit, one, scalar
+from ..log import error_code
 from ..settings import Settings
-from . import profile, tailor, validate
+from . import manual, profile, tailor, validate
 
 
 class PackError(RuntimeError):
@@ -68,13 +69,14 @@ def restore(conn: Conn, s: Settings, store: Storage, variant_id: int) -> str:
     """Puts deleted files back in their old place. Their time to stay starts again."""
     v = one(conn, "select * from cv_variants where id = %s for update", (variant_id,))
     missing = scalar(conn, "select files_missing from cv_packs where variant_id = %s", (variant_id,))
-    if v["files_deleted_at"] is None and not missing:
+    damaged = scalar(conn, "select 1 from cv_files where variant_id = %s and damaged_at is not null", (variant_id,))
+    if v["files_deleted_at"] is None and not missing and not damaged:
         return "FILES_ARE_THERE"
     how, pack = make_again(s, store, v)
     paths = {
         r["kind"]: r["path"]
         for r in conn.execute(
-            "select kind, path from cv_files where variant_id = %s and (deleted_at is not null or missing_since is not null)",
+            "select kind, path from cv_files where variant_id = %s and (deleted_at is not null or missing_since is not null or damaged_at is not null)",
             (variant_id,),
         ).fetchall()
     }
@@ -83,6 +85,44 @@ def restore(conn: Conn, s: Settings, store: Storage, variant_id: int) -> str:
     audit(conn, "cv_variants", variant_id, "FILES_MADE_AGAIN", {"how": how})
     conn.commit()
     return how
+
+
+def recover(conn: Conn, s: Settings, store: Storage, limit: int = 20) -> dict[str, int]:
+    """Makes lost or damaged files of live packs again. A pack that cannot be made the same way goes to the owner."""
+    counts = {"recovered": 0, "not_recovered": 0}
+    rows = conn.execute(
+        """select distinct f.variant_id, v.job_id from cv_files f join cv_variants v on v.id = f.variant_id
+           where (f.deleted_at is null and v.files_deleted_at is null and (f.missing_since is not null or f.damaged_at is not null))
+              or (v.restore_wanted_at is not null and v.files_deleted_at is not null)
+           order by f.variant_id limit %s""",
+        (limit,),
+    ).fetchall()
+    for r in rows:
+        key = f"cv-damaged:{r['variant_id']}"
+        try:
+            restore(conn, s, store, r["variant_id"])
+            conn.execute("update cv_variants set restore_wanted_at = null where id = %s", (r["variant_id"],))
+        except Exception as exc:  # one pack stops no other
+            conn.rollback()
+            manual.add(
+                conn,
+                key,
+                "CV_PACK_PROBLEM",
+                f"CV dosyaları bozuk veya kayıp ve aynısı yeniden üretilemedi ({error_code(exc)}). İlanı kontrol et.",
+                s.dry_run,
+                2,
+                r["job_id"],
+            )
+            counts["not_recovered"] += 1
+        else:
+            audit(conn, "cv_variants", r["variant_id"], "CV_RECOVERED")
+            conn.execute(
+                "update manual_actions set resolved_at = now() where action_key in (%s, %s) and resolved_at is null",
+                (key, f"dry:{key}"),
+            )
+            counts["recovered"] += 1
+        conn.commit()
+    return counts
 
 
 def check(conn: Conn, s: Settings, store: Storage) -> dict[str, int]:

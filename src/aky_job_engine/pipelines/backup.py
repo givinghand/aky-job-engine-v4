@@ -92,9 +92,11 @@ def restore(conn: Conn, content: dict[str, Any]) -> dict[str, int]:
     conn.execute("delete from aky.schedule_config")
     conn.execute("delete from aky.motors")
     conn.execute("delete from aky.cv_retention")
+    conn.execute("delete from aky.platform_health")
     counts = {}
     # The guard checks live transitions; restored rows were checked when they were written.
     conn.execute("alter table aky.outreach disable trigger outreach_guard")
+    conn.execute("alter table aky.applications disable trigger mirror_application")  # its rows come from the backup
     for t in ("sources", "career_checks"):  # their history comes from the backup, too
         conn.execute(sql.SQL("alter table aky.{} disable trigger note_source_event").format(sql.Identifier(t)))
     for t in _tables(conn):
@@ -121,10 +123,13 @@ def restore(conn: Conn, content: dict[str, Any]) -> dict[str, int]:
                 ).format(sql.Literal(f"aky.{t}"), sql.Literal(c["column_name"]), col, col, ident)
             )
     conn.execute("alter table aky.outreach enable trigger outreach_guard")
+    conn.execute("alter table aky.applications enable trigger mirror_application")
     for t in ("sources", "career_checks"):
         conn.execute(sql.SQL("alter table aky.{} enable trigger note_source_event").format(sql.Identifier(t)))
     # A claim after the restore must still get a higher number than every claim before it.
-    conn.execute("select setval('aky.fencing_seq', (select coalesce(max(fencing_token), 0) + 1 from aky.job_leases))")
+    conn.execute(
+        "select setval('aky.fencing_seq', (select coalesce(max(fencing_token), 0) + 1 from (select fencing_token from aky.job_leases union all select fencing_token from aky.submissions) x))"
+    )
     conn.commit()
     if dump(conn)["sha256"] != content["sha256"]:
         raise RuntimeError("RESTORE_VERIFICATION_FAILED")

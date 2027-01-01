@@ -40,6 +40,15 @@ def can_submit(conn: Conn, s: Settings, app: dict[str, Any], support_class: str)
         reasons.append("DRY_RUN_MISMATCH")
     if app["state"] != "SUBMIT_READY":
         reasons.append("NOT_SUBMIT_READY")
+    blocked = scalar(
+        conn,
+        """select array(select b from unnest(submission_blockers(a.job_id, j.apply_url, 'primary', a.dry_run,
+             (select id from submissions where application_id = a.id and state not in ('NOT_SENT','RELEASED')))) b
+             where b like 'PLATFORM\\_%%' or b in ('TARGET_ALREADY_USED','CHANNEL_ALREADY_USED'))
+           from applications a join job_postings j on j.id = a.job_id where a.id = %s""",
+        (app["id"],),
+    )
+    reasons.extend(blocked or [])
     if not s.dry_run:
         if not s.submission_enabled:
             reasons.append("SUBMISSION_DISABLED")
