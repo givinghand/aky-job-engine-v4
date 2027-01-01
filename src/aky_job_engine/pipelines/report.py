@@ -203,3 +203,36 @@ def cost(conn: Conn) -> str:
             f"Veritabanı boyutu: {size}.",
         ]
     )
+
+
+def target_sources(conn: Conn) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The state of every registered company without its name or an address, and totals. Fit for a public log."""
+    keep = ("id", "priority", "access", "reason", "adapter", "systems", "listed", "opened", "unparsed", "jobs", "fit",
+            "applicable", "by_api", "by_browser", "by_hand")  # fmt: skip
+    companies = scalar(conn, "select aky.panel_companies(null)")
+    rows = [{k: c.get(k) for k in keep} for c in sorted(companies, key=lambda c: c["id"])]
+    latest = """(select distinct on (s.job_id) s.job_id, s.total_score, s.rejection_reasons from job_scores s
+                 order by s.job_id, s.evaluated_at desc, s.id desc) sc"""
+
+    def pairs(sql: str) -> dict[str, int]:
+        return {str(r["k"]): r["n"] for r in conn.execute(sql).fetchall()}
+
+    top = conn.execute(
+        f"""select coalesce(src.catalog_id, split_part(src.id, ':', 1)) as ref, sc.total_score as score, j.status, j.channel
+            from job_postings j join sources src on src.id = j.source_id join {latest} on sc.job_id = j.id
+            where j.duplicate_of is null and j.status in ('SHORTLISTED','REVIEW_REQUIRED') order by sc.total_score desc, j.id limit 15"""  # noqa: S608
+    ).fetchall()
+    totals = {
+        "status": pairs("select status as k, count(*) as n from job_postings group by 1"),
+        "channel_of_candidates": pairs(
+            """select coalesce(channel, 'NONE') || '/' || coalesce(channel_reason, '') as k, count(*) as n from job_postings
+               where status in ('SHORTLISTED','REVIEW_REQUIRED') and duplicate_of is null group by 1"""
+        ),
+        "rejections": pairs(
+            f"select r as k, count(*) as n from {latest}, unnest(sc.rejection_reasons) r group by 1"  # noqa: S608
+        ),
+        "sources": pairs("select type || '/' || health as k, count(*) as n from sources where permitted group by 1"),
+        "inbox": pairs("select classification as k, count(*) as n from inbox_events group by 1"),
+        "top": [dict(r) for r in top],
+    }
+    return rows, totals

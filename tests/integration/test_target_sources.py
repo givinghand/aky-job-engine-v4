@@ -3,7 +3,7 @@
 from aky_job_engine import database as db
 from aky_job_engine.models import Batch, Posting
 from aky_job_engine.net import SourceError
-from aky_job_engine.pipelines import career_source, career_watch, classify, discover, registry, sources
+from aky_job_engine.pipelines import career_source, career_watch, classify, discover, registry, report, sources
 
 TEXT = "Project controls, cost control and budget in an office. " * 12
 
@@ -83,3 +83,10 @@ def test_the_panel_shows_source_state_per_company(conn, monkeypatch):
     rows = db.scalar(conn, "select aky.panel_companies(null)")
     row = next(r for r in rows if r["adapter"] == "site")
     assert (row["access"], row["listed"], row["jobs"], row["by_hand"]) == ("OK", 5, 1, 1)
+
+
+def test_the_report_for_the_log_names_no_company(conn, monkeypatch):
+    found_for(conn, monkeypatch)
+    rows, totals = report.target_sources(conn)
+    names = [r["name"] for r in conn.execute("select name from company_registry")]
+    assert len(rows) == len(names) and not [n for n in names if n in str(rows) + str(totals)]
