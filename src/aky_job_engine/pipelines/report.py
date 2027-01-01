@@ -211,14 +211,14 @@ def target_sources(conn: Conn) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "applicable", "by_api", "by_browser", "by_hand")  # fmt: skip
     companies = scalar(conn, "select aky.panel_companies(null)")
     rows = [{k: c.get(k) for k in keep} for c in sorted(companies, key=lambda c: c["id"])]
-    latest = """(select distinct on (s.job_id) s.job_id, s.total_score, s.rejection_reasons from job_scores s
+    latest = """(select distinct on (s.job_id) s.job_id, s.total_score, s.rejection_reasons, s.flags from job_scores s
                  order by s.job_id, s.evaluated_at desc, s.id desc) sc"""
 
     def pairs(sql: str) -> dict[str, int]:
         return {str(r["k"]): r["n"] for r in conn.execute(sql).fetchall()}
 
     top = conn.execute(
-        f"""select coalesce(src.catalog_id, split_part(src.id, ':', 1)) as ref, sc.total_score as score, j.status, j.channel
+        f"""select coalesce(src.catalog_id, src.id) as ref, sc.total_score as score, j.status, j.channel
             from job_postings j join sources src on src.id = j.source_id join {latest} on sc.job_id = j.id
             where j.duplicate_of is null and j.status in ('SHORTLISTED','REVIEW_REQUIRED') order by sc.total_score desc, j.id limit 15"""  # noqa: S608
     ).fetchall()
@@ -233,6 +233,20 @@ def target_sources(conn: Conn) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         ),
         "sources": pairs("select type || '/' || health as k, count(*) as n from sources where permitted group by 1"),
         "inbox": pairs("select classification as k, count(*) as n from inbox_events group by 1"),
+        "mail_and_manual": pairs(
+            """select j.source_id || '/' || j.status || '/' || to_char(j.first_seen_at, 'MM-DD') as k, count(*) as n
+               from job_postings j join sources s on s.id = j.source_id where s.type in ('inbox','manual') group by 1"""
+        ),
+        "candidate_places": pairs(
+            """select coalesce(s.catalog_id, s.id) || '/' || case when trim(j.location) = '' then 'no-place'
+                 when j.location ~* 'stanbul' then 'istanbul' when j.location ~* 'turk|türk|, tr$' then 'turkey' else 'elsewhere' end as k,
+                 count(*) as n from job_postings j join sources s on s.id = j.source_id
+               where j.status in ('SHORTLISTED','REVIEW_REQUIRED') and j.duplicate_of is null group by 1"""
+        ),
+        "candidate_flags": pairs(
+            f"""select f as k, count(*) as n from {latest} join job_postings j on j.id = sc.job_id, unnest(sc.flags) f
+                where j.status in ('SHORTLISTED','REVIEW_REQUIRED') and j.duplicate_of is null group by 1"""  # noqa: S608
+        ),
         "top": [dict(r) for r in top],
     }
     return rows, totals

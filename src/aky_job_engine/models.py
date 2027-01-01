@@ -30,6 +30,7 @@ class Batch:
     opened: int = 0  # job pages read one by one
     unparsed: int = 0  # of those, without readable posting data
     waiting: int = 0  # fitting pages left for the next run
+    placeless: int = 0  # read, but the page names no place
     error: str = ""  # a refusal or a parsing failure that did not stop the whole source
 
 

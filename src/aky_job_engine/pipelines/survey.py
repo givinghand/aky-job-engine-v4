@@ -36,6 +36,7 @@ def measure(found: sources.Found) -> dict[str, Any]:
         "unparsed": batch.unparsed,
         "waiting": batch.waiting,
         "skipped": batch.skipped,
+        "placeless": batch.placeless,
     }
     statuses = {"SHORTLISTED": 0, "REVIEW_REQUIRED": 0, "FILTERED_OUT": 0}
     for p in batch.postings:

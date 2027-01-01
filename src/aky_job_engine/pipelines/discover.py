@@ -243,6 +243,15 @@ def registered(conn: Conn) -> list[dict[str, Any]]:
     ]
 
 
+def placeless(conn: Conn, source_id: str) -> set[str]:
+    rows = conn.execute(
+        """select external_id from job_postings where source_id = %s and trim(location) = '' and status <> 'CLOSED'
+           and external_id is not null""",
+        (source_id,),
+    )
+    return {r["external_id"] for r in rows}
+
+
 def close_stale(conn: Conn) -> int:
     """A posting that no source has shown for two weeks, or a mail alert older than six weeks, leaves the queue."""
     rows = conn.execute(
@@ -310,7 +319,7 @@ def run(
                     (src["id"],),
                 )
             }
-            batch = table[src["type"]](src | {"known": set(known)}, None)
+            batch = table[src["type"]](src | {"known": set(known), "reread": placeless(conn, src["id"])}, None)
             counts = {"new": 0, "updated": 0, "duplicate": 0, "same": 0}
             truncated = False
             seen = list(batch.present)
