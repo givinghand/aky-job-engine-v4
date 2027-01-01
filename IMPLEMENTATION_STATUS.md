@@ -58,3 +58,10 @@ Tested locally with invented data only. Not LIVE_VERIFIED: extension against a r
 Tested with invented postings only (`tests/dashboard/test_import.py`: RPC, intake, CV, file and paste in a browser). Not yet
 verified with a real discovery file on the hosted project.
 
+
+## Daily intake and list of the day (migration 0028)
+
+Hosted, 2 January 2027: migration applied, the account's own sent mail and its attachments are readable (`gmail-check`),
+the inbox run reads the intake and reports the list (141 open, 48 with documents, 44 with a draft).
+Tested with contract-shaped invented data only: no real Gemini delivery seen yet, so the import is not LIVE_VERIFIED.
+Not verified: the daily notice mail on the hosted project, the extension against a real posting page.
