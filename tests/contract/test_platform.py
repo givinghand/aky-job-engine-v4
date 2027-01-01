@@ -175,3 +175,20 @@ def test_the_file_travels_sealed(settings):
     assert store.get(source_import.FILE) == raw
     with pytest.raises(FileNotFoundError):
         store.get(source_delivery.KEY)
+
+
+def test_answers_travel_sealed_into_the_central_bank(conn, settings):
+    store = storage(settings)
+    rows = [
+        {"key": "notice_period", "value": "invented notice"},
+        {"key": "salary_expectation", "value": "invented TR", "scope": "country:TR"},
+    ]
+    sealed = source_delivery.seal(source_delivery.new_key(store), json.dumps(rows).encode())
+    assert "invented" not in sealed
+    out = source_delivery.receive_answers(conn, store, sealed)
+    assert out == {"saved": ["notice_period@default", "salary_expectation@country:TR"]}
+    assert db.scalar(conn, "select value from answer_bank where key = 'notice_period'") == "invented notice"
+    assert db.scalar(conn, "select value from answer_bank_scopes where scope = 'country:TR'") == "invented TR"
+    assert "invented" not in json.dumps(db.scalar(conn, "select operating_status()"))
+    with pytest.raises(FileNotFoundError):
+        store.get(source_delivery.KEY)

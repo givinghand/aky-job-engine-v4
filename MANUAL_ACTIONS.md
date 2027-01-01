@@ -55,7 +55,7 @@ Bu şifre posta kutusunun tamamına erişebilir. Motor yalnız ilan uyarıların
 
 İki keşif kanalı e-posta uyarısı olmadan da çalışır ([docs/MOTORS.md](docs/MOTORS.md)). Uyarılar yalnız ek bir kaynaktır.
 
-Motor LinkedIn ve kariyer.net sayfalarını açmaz. İlan uyarısı e-postalarını okur, uygun ilanlar için CV hazırlayıp size tek e-postada gönderir (kapatmak için `APPLY_DIGEST_ENABLED` = `false`). İki sitede kendi aramalarınıza e-posta uyarısı kurun. Uyarılar 4. adımdaki Gmail adresine gelmeli.
+Motor LinkedIn ve kariyer.net sayfalarını açmaz. İlan uyarısı e-postalarını okur, uygun ilanlar için CV hazırlar (varsayılan kapalıdır; panelde *Ayarlar → Gmail bildirimleri* ile açılır). İki sitede kendi aramalarınıza e-posta uyarısı kurun. Uyarılar 4. adımdaki Gmail adresine gelmeli.
 
 ## 6. Todoist
 
@@ -65,15 +65,14 @@ Motor yalnız yeni görev ekler. Mevcut görevleri düzenleyen, kapatan veya tar
 
 ## 7. Canlıya geçiş
 
-Sırayla ilerleyin. Her ayar **Settings → Secrets and variables → Actions → Variables** altında bir değişkendir.
+GitHub değişkeni gerekmez. Her şey panelde, [Ayarlar](https://givinghand.github.io/aky-job-engine-v4/#/ayarlar) sayfasındadır.
 
-1. **Gerçek kuyruk:** `DRY_RUN` = `false`. Gerçek ilanlar için CV ve ön yazı hazırlanır, elle başvurulacaklar listelenir. E-posta gitmez.
-2. **İlk gerçek başvuru:** `queue` işlemindeki bağlantıdan siz başvurun. Portalın verdiği numarayı *Manual operation* → `receipt` ile girin.
-3. **İlk gerçek e-posta:** `AUTO_APPROVED_SCOPE` = `true` ve `OUTREACH_SENDING_ENABLED` = `true` yapın. Sonra *Manual operation* → `approve-outreach-tr`, onay kutusuna `I APPROVE LIVE SENDING` yazın, günlük sınırı 1 bırakın. Kapsam yalnız Türkiye'dir ve 14 günde sona erer. E-posta yalnız başvurusu onaylanmış ilanlar için, günde 1 firmaya gider.
+1. **LIVE başvuruyu onayla.** Onay 90 gün geçerlidir, arama bölgelerindeki ülkeleri kapsar. Onay yokken her koşu simülasyondur.
+2. Günlük sınır pilot aşamasıyla ilerler: ilk doğrulanan başvuruya kadar 1, sonra 3, üç hatasız günden sonra 10. Panelden daha düşük bir üst sınır verilebilir.
+3. Hazır olmayan motor onaydan sonra da gönderim yapmaz; engeller **Müdahale** sayfasında görünür.
+4. Firma e-postası (outreach) kapalıdır. Ayrı bir onay ister ve bu sayfadan açılmaz.
 
-Bu koşullardan biri eksikse hiçbir e-posta gönderilmez.
-
-**Acil durdurma:** *Manual operation* → `stop` ya da `SEND_KILL_SWITCH` = `true`.
+**Acil durdurma:** *Ayarlar → Her şeyi durdur* (ya da *Manual operation* → `stop`). Onay iptal edilir.
 
 ## 8. Sonraya kalabilecekler
 

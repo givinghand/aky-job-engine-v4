@@ -310,6 +310,20 @@ def _source_key(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, 
     return {"public_key": source_delivery.new_key(storage(s))}
 
 
+def _operations(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .pipelines import operations
+
+    return operations.status(conn)
+
+
+def _answers_upload(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.storage import storage
+    from .pipelines import source_delivery
+
+    sealed = Path(a.path).read_text(encoding="utf-8")
+    return source_delivery.receive_answers(conn, storage(s), sealed)
+
+
 def _source_upload(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.storage import storage
     from .pipelines import source_delivery
@@ -674,6 +688,8 @@ def parser() -> argparse.ArgumentParser:
     cmd("source-import", _source_import)
     cmd("source-key", _source_key)
     cmd("source-upload", _source_upload).add_argument("path")
+    cmd("answers-upload", _answers_upload).add_argument("path")
+    cmd("operations", _operations)
     cmd("survey", _survey).add_argument("--limit", type=int, default=0)
     c = cmd("export-files", _files)
     c.add_argument("--out", required=True)
@@ -754,6 +770,7 @@ def parser() -> argparse.ArgumentParser:
 
 # Read-only, or work on another database (the restore drill): neither the work lock nor the active-engine rule applies.
 UNGUARDED = {
+    "operations",
     "report",
     "survey",
     "source-report",
@@ -766,7 +783,7 @@ UNGUARDED = {
 }
 # Commands that never look at the candidate's texts, so they run without fetching the private profile.
 NO_PROFILE = {"motor-status", "backup", "restore", "store-backup", "report", "watchdog", "scheduler", "engine", "bridge-check", "bridge-mode", "bridge-test", "bridge-auth-test", "bridge-batch-test", "counters", "dashboard", "safeguards-check",
-              "init-storage", "upload-profile", "stop", "resume", "receipt", "not-submitted", "set-domain"}  # fmt: skip
+              "init-storage", "upload-profile", "stop", "resume", "receipt", "not-submitted", "set-domain", "operations", "answers-upload"}  # fmt: skip
 
 
 def prepare(conn: db.Conn, s: Settings, command: str) -> None:
@@ -790,6 +807,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"hosted_database": db.reachable(s), "state": "WAITING_FOR_OWNER_APPROVAL"}))
             return 0
         with db.connect(s) as conn:
+            from .pipelines import operations
+
+            if operations.enabled():
+                s = operations.apply(conn, s)
             switching = a.command == "motor" and a.action != "run"  # a switch must also work while a run is under way
             prepare(conn, s, "motor-status" if switching else a.command)
             if a.track:

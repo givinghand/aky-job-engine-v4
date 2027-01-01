@@ -9,7 +9,7 @@ on:
         type: string
         default: ''
       dry_run:
-        description: Force simulation. Unticking it does not enable live sending by itself.
+        description: Force simulation. Unticked, the panel settings and the owner's approval decide.
         type: boolean
         default: true
 permissions:
@@ -25,7 +25,7 @@ jobs:
     env:
       AKY_SLOT: ${{ inputs.slot }}
       TZ: Europe/Istanbul
-      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || '' }}
       DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
       CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
       SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
@@ -33,10 +33,7 @@ jobs:
       TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
       HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
-      OUTREACH_SENDING_ENABLED: ${{ vars.OUTREACH_SENDING_ENABLED || 'false' }}
-      AUTO_APPROVED_SCOPE: ${{ vars.AUTO_APPROVED_SCOPE || 'false' }}
       SEND_KILL_SWITCH: ${{ vars.SEND_KILL_SWITCH || 'false' }}
-      MAX_OUTREACH_PER_DAY: ${{ vars.MAX_OUTREACH_PER_DAY || '1' }}
       TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
       TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
     steps:

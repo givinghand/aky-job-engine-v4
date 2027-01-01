@@ -37,6 +37,8 @@ runs:
       env: {URL: "${{ inputs.database-url }}"}
       run: |
         echo "DATABASE_URL=$URL" >> "$GITHUB_ENV"
+        # the hosted engine takes its operating settings from config/operations.yaml and the panel
+        echo "AKY_CENTRAL_SETTINGS=true" >> "$GITHUB_ENV"
         DATABASE_URL="$URL" python -m aky_job_engine.cli migrate
     - name: Start an empty throwaway database
       if: steps.pick.outputs.target == 'pilot'

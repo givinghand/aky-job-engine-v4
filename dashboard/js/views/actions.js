@@ -4,16 +4,17 @@ import { card, empty, h, note, num, out, when } from "../ui.js";
 import { label } from "../labels.js";
 
 const ERRORS = {
+  BAD_VALUE: "Geçersiz değer.", BAD_AREA: "Bölge adı geçersiz.", STOPPED_RESUME_FIRST: "Önce acil durdurmayı kaldır.", NO_COUNTRY_IN_SEARCH_AREA: "Arama bölgelerinde ülke yok.",
   BAD_RECEIPT: "Makbuz numarası geçersiz. Simülasyonda SIM- ile başlamalı, gerçek başvuruda SIM- ile başlamamalı.",
   BAD_ANSWER: "Cevap boş veya çok uzun.", BAD_SCOPE: "Kapsam geçersiz (default, country:TR veya role:...).", ALREADY_ANSWERED: "Bu soru zaten cevaplanmış.", RESULT_UNCERTAIN: "Önce başvurunun sonucunu kaydet.",
   BAD_DECISION: "Geçersiz inceleme kararı.", FULL_TEXT_NEEDED: "Onaylamak için ilanın tam metni (en az 400 karakter) gerekli.", JOB_NOT_OVERRIDABLE: "Bu ilan artık inceleme beklemiyor.",
   NOT_WAITING_FOR_A_VERDICT: "Bu kayıt artık sonuç beklemiyor.", NOT_WAITING_FOR_A_NEW_LOOK: "Bu iş artık yeniden değerlendirme beklemiyor.",
   PLATFORM_DISABLED: "Bu platform kapatılmış; panelden açılamaz.", OFFLINE: "Sunucuya ulaşılamadı. Yeniden dene; işlem iki kez yapılmaz.",
 };
-const DONE = { SAVED: "Cevap merkezi cevap bankasına kaydedildi.", QUEUED_AGAIN: "İş yeniden kuyrukta.", MORE_QUESTIONS: "Cevap kaydedildi, başka soru var.", HEALTHY: "Platform açıldı.", CONFIRMED: "Başvuru doğrulandı olarak kaydedildi.", NOT_SENT: "Gönderilmedi olarak kaydedildi.", SHORTLISTED: "İlan uygun olarak onaylandı ve CV kuyruğuna alındı.", FILTERED_OUT: "İlan elendi olarak işaretlendi." };
+const DONE = { LIVE_APPROVED: "LIVE onayı kaydedildi. Bir sonraki koşudan itibaren geçerli.", SETTING_SAVED: "Ayar kaydedildi.", STOPPED: "Her şey durduruldu.", RUNNING: "Motorlar yeniden çalışıyor.", ON: "Motor açıldı.", OFF: "Motor kapatıldı.", SAVED: "Cevap merkezi cevap bankasına kaydedildi.", QUEUED_AGAIN: "İş yeniden kuyrukta.", MORE_QUESTIONS: "Cevap kaydedildi, başka soru var.", HEALTHY: "Platform açıldı.", CONFIRMED: "Başvuru doğrulandı olarak kaydedildi.", NOT_SENT: "Gönderilmedi olarak kaydedildi.", SHORTLISTED: "İlan uygun olarak onaylandı ve CV kuyruğuna alındı.", FILTERED_OUT: "İlan elendi olarak işaretlendi." };
 
 // A button or a small form. The request id stays the same until the step has worked, so a retry never does it twice.
-function step(api, { action, args, question, button, fields = [] }) {
+export function step(api, { action, args, question, button, fields = [] }) {
   let id = crypto.randomUUID(), sent = "";
   const say = h("p", { class: "error", role: "alert" }), go = h("button", { class: "plain" }, button);
   return h("form", { class: "act", onsubmit: async (e) => {

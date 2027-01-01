@@ -1,0 +1,13 @@
+# The operating settings of the hosted engine. These are the code defaults; the owner changes them on the panel
+# (aky.operating_settings). No GitHub variable is needed. Hosted runs only: they set AKY_CENTRAL_SETTINGS.
+#
+# `mode: LIVE` is the target, not a switch. Nothing is sent for real until the owner has approved LIVE sending on the panel
+# (an approved application scope) and the motor passes its readiness checks. Until then every run is a DRY_RUN.
+mode: LIVE
+application_submission: true
+auto_approved_scope: true
+outreach: false
+daily_limit: 10          # upper bound only: the pilot stage allows 1, then 3, then 10 (aky.pilot_stage)
+search_areas: [ISTANBUL, TR, EU, UK, ME]
+gmail_notices: false     # digest, CV archive mail and other mail to the owner
+cv_cleanup_delete: false # deleting CV files needs its own approval

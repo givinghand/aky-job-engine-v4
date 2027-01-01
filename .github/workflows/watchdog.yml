@@ -9,7 +9,7 @@ on:
         type: string
         default: ''
       dry_run:
-        description: Force simulation. Unticking it does not enable live sending by itself.
+        description: Force simulation. Unticked, the panel settings and the owner's approval decide.
         type: boolean
         default: true
 permissions:
@@ -25,7 +25,7 @@ jobs:
     env:
       AKY_SLOT: ${{ inputs.slot }}
       TZ: Europe/Istanbul
-      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
+      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || '' }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import base64
 import gzip
+import json
+from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from ..adapters.storage import Storage
+from ..database import Conn, audit
 from . import source_import
 
 KEY = "sources/delivery.key"
@@ -41,16 +44,36 @@ def seal(public_key: str, raw: bytes) -> str:
     return base64.b64encode(public.encrypt(session, OAEP)).decode() + "." + body
 
 
-def receive(store: Storage, sealed: str) -> int:
-    """Stores the file and returns the number of companies in it."""
+def _open(store: Storage, sealed: str) -> bytes:
     private = serialization.load_pem_private_key(store.get(KEY), password=None)
     assert isinstance(private, rsa.RSAPrivateKey)  # noqa: S101
     try:
         head, body = sealed.strip().split(".", 1)
-        raw = gzip.decompress(Fernet(private.decrypt(base64.b64decode(head), OAEP)).decrypt(body.encode()))
+        return gzip.decompress(Fernet(private.decrypt(base64.b64decode(head), OAEP)).decrypt(body.encode()))
     except (ValueError, InvalidToken, OSError):
         raise ValueError("SEALED_FILE_NOT_READABLE") from None
+
+
+def receive(store: Storage, sealed: str) -> int:
+    """Stores the file and returns the number of companies in it."""
+    raw = _open(store, sealed)
     n = len(source_import.parse(raw))
     store.put(source_import.FILE, raw, "application/json")
     store.delete(KEY)
     return n
+
+
+def receive_answers(conn: Conn, store: Storage, sealed: str) -> dict[str, Any]:
+    """The candidate's own answers, sealed the same way, into the central answer bank. Returns names, never a value."""
+    try:
+        rows = [
+            (str(r["key"]), str(r["value"]), str(r.get("scope") or "default")) for r in json.loads(_open(store, sealed))
+        ]
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        raise ValueError("ANSWERS_NOT_READABLE") from None
+    for key, value, scope in rows:
+        conn.execute("select save_scoped_answer(%s, %s, %s)", (key, value, scope))
+    audit(conn, "answer_bank", "upload", "ANSWERS_SAVED", {"keys": sorted({k for k, _, _ in rows})}, "owner")
+    conn.commit()
+    store.delete(KEY)
+    return {"saved": sorted(f"{key}@{scope}" for key, _, scope in rows)}
