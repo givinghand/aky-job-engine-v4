@@ -204,7 +204,13 @@ def _go(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if cfg.mode is not OperatorMode.DRY_RUN:
         raise ValueError("Batches work in DRY_RUN only")
     ended: list[str] = []
-    before = signal.signal(signal.SIGTERM, lambda *_: ended.append("INTERRUPTED"))  # finish this job, then pause
+
+    def _on_stop(*_a: object) -> None:
+        if not ended:
+            ended.append("INTERRUPTED")
+
+    before_term = signal.signal(signal.SIGTERM, _on_stop)  # finish this job, then pause
+    before_int = signal.signal(signal.SIGINT, _on_stop)
     try:
         # DRY_RUN: every form is the synthetic one on this machine. No page of an employer is opened.
         with OperatorBridgeClient(cfg) as bridge, SyntheticPortalServer() as portal:
@@ -213,7 +219,8 @@ def _go(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 operator = BatchOperator(bridge, submitter, should_stop=lambda: ended[0] if ended else None)
                 report = operator.run(args.max_jobs, args.max_minutes)
     finally:
-        signal.signal(signal.SIGTERM, before)
+        signal.signal(signal.SIGTERM, before_term)
+        signal.signal(signal.SIGINT, before_int)
     out = {"mode": cfg.mode.value, "driver": name} | report.as_dict() | {"next": NEXT[report.state]}
     return out, EXIT[report.state]
 

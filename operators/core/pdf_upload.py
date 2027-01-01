@@ -14,6 +14,7 @@ import base64
 import hashlib
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .bridge_client import ApplicationPack
@@ -97,11 +98,42 @@ def prepare_in_memory_pdf(
     )
 
 
+def is_pack_expired(expires_at: str, *, margin_seconds: float = 15.0, now: datetime | None = None) -> bool:
+    """Return True if a signed pack URL timestamp is already expired or within margin_seconds."""
+    raw = (expires_at or "").strip()
+    if not raw:
+        return False
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    current = now or datetime.now(UTC)
+    return parsed <= current + timedelta(seconds=margin_seconds)
+
+
+def accepts_pdf_format(accept_attr: str | None) -> bool:
+    """Validate whether an HTML file input's accept attribute permits PDF uploads."""
+    raw = (accept_attr or "").strip().lower()
+    if not raw or "*/*" in raw:
+        return True
+    tokens = [tok.strip() for tok in raw.split(",") if tok.strip()]
+    return any(tok in {".pdf", "application/pdf", "application/*"} for tok in tokens)
+
+
 def verify_v18_pack_pdfs(
     pack: ApplicationPack,
     buffers_by_kind: dict[str, bytes],
+    *,
+    expected_job_id: int | None = None,
+    expected_revision: int | None = None,
 ) -> dict[str, InMemoryPdfPayload]:
-    """Verify V18 pack metadata and validate every PDF buffer against its authoritative SHA-256."""
+    """Verify V18 pack metadata (job_id, revision, master) and validate every PDF buffer against its SHA-256."""
+    if expected_job_id is not None and pack.job_id != expected_job_id:
+        raise PdfValidationError(f"PACK_JOB_ID_MISMATCH: expected {expected_job_id}, got {pack.job_id}")
+    if expected_revision is not None and pack.revision != expected_revision:
+        raise PdfValidationError(f"PACK_REVISION_MISMATCH: expected {expected_revision}, got {pack.revision}")
     if pack.master != "V18":
         raise PdfValidationError(f"Expected V18 master pack, received {pack.master!r}")
     verified: dict[str, InMemoryPdfPayload] = {}

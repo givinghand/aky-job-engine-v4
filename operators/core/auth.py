@@ -306,6 +306,16 @@ class AuthRegistry:
     def owner_notices(self) -> tuple[OwnerAuthNotice, ...]:
         return tuple(self._owner_notices)
 
+    def resume_platform(self, platform: str) -> bool:
+        """Clear a halted state after verified owner intervention (never bypasses restricted platforms)."""
+        key = platform.lower()
+        if key in RESTRICTED_PLATFORMS:
+            return False
+        was_halted = key in self._halted_platforms
+        self._halted_platforms.pop(key, None)
+        self._notified_platforms.discard(key)
+        return was_halted
+
     def _record_halt(self, result: AuthResult) -> AuthResult:
         key = result.platform.lower()
         self._halted_platforms[key] = result

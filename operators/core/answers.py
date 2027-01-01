@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .security import contains_prompt_injection, sanitize_untrusted_text
+
 # Answer name in the profile's approved_answer_bank.json -> questions that ask exactly for it.
 QUESTIONS: dict[str, str] = {
     "current_location": r"current (location|city)|where are you (currently )?(based|located)|city of residence|bulunduğunuz (şehir|il)|ikamet ettiğiniz (şehir|il)",
@@ -45,9 +47,10 @@ class Plan:
 
 
 def match(label: str) -> str | None:
-    if OWNER_ONLY.search(label):
+    clean = sanitize_untrusted_text(label, max_len=500)
+    if not clean or contains_prompt_injection(clean) or OWNER_ONLY.search(clean):
         return None
-    hits = [key for key, rx in _RULES.items() if rx.search(label)]
+    hits = [key for key, rx in _RULES.items() if rx.search(clean)]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -60,5 +63,5 @@ def plan(questions: tuple[Question, ...], states: dict[str, str]) -> Plan:
         if key and states.get(key) == "APPROVED":
             fill[q.label] = key
         elif q.required:
-            ask.append({"question": " ".join(q.label.split())[:300], "key": key})
+            ask.append({"question": sanitize_untrusted_text(q.label, max_len=300), "key": key})
     return Plan(fill, tuple(ask[:20]))
