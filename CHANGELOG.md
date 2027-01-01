@@ -1,5 +1,9 @@
 # Değişiklikler
 
+## Requested runs start again (migration 0027)
+
+- A run asked for after new CVs, an extension request, an import, an application result or an approval failed with `NOT_A_SLOT`. It now starts without a slot.
+
 ## Assisted applications
 
 - JSON import of postings on the panel (file or paste), through the usual intake and preparation chain; nothing is sent (migration 0026).
