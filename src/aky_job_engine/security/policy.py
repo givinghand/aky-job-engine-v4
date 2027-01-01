@@ -32,6 +32,12 @@ def scope_covers(conn: Conn, kind: str, family: str | None, country: str | None,
     )
 
 
+def live_blockers(conn: Conn, s: Settings, motor: str) -> list[str]:
+    from ..pipelines import readiness  # the pipelines use this module
+
+    return readiness.blockers(conn, s, motor)
+
+
 def can_submit(conn: Conn, s: Settings, app: dict[str, Any], support_class: str) -> Decision:
     reasons: list[str] = []
     if stopped(conn, s):
@@ -50,6 +56,8 @@ def can_submit(conn: Conn, s: Settings, app: dict[str, Any], support_class: str)
     )
     reasons.extend(blocked or [])
     if not s.dry_run:
+        if live_blockers(conn, s, "api_submission"):
+            reasons.append("NOT_LIVE_READY")
         if not s.submission_enabled:
             reasons.append("SUBMISSION_DISABLED")
         if support_class not in ("API_SUPPORTED", "EMAIL"):
@@ -104,6 +112,8 @@ def can_send(conn: Conn, s: Settings, row: dict[str, Any]) -> Decision:
             reasons.append("COMPANY_LIMIT")
     cap: int | None = limit("outreach_per_day", "outreach_per_day")
     if not s.dry_run:
+        if live_blockers(conn, s, "outreach"):
+            reasons.append("NOT_LIVE_READY")
         if not s.outreach_enabled:
             reasons.append("OUTREACH_DISABLED")
         if float(row["confidence"]) < float(limit_float("min_contact_confidence")):

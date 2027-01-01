@@ -19,7 +19,7 @@ from operators.core import platform
 from operators.core.auth import AuthRegistry
 from operators.core.batch import BatchOperator
 from operators.core.bridge_client import BridgeError, OperatorBridgeClient
-from operators.core.channel import apply_on_channel
+from operators.core.channel import apply_on_channel, from_records
 from operators.core.config import OperatorConfig, OperatorMode, RuntimeTarget
 from operators.core.pdf_upload import generate_synthetic_v18_sized_pdf, prepare_in_memory_pdf
 from operators.core.rehearsal import open_driver, rehearse
@@ -153,9 +153,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     one = sub.add_parser("apply-channel", help="One more channel of an opportunity, through the ledger; DRY_RUN")
     one.add_argument("--job-id", type=int, required=True)
-    one.add_argument("--url", required=True, help="address of the form on that channel")
-    one.add_argument("--company", required=True, help="company as the form names it")
-    one.add_argument("--title", required=True, help="position as the form names it")
+    one.add_argument(
+        "--channel",
+        default=None,
+        help="channel of the posting records, e.g. linkedin; needed when more than one is open",
+    )
     one.add_argument("--driver", choices=["auto", "browser", "form"], default="auto")
     sub.add_parser("platforms", help="GET /v3/platforms — health of every platform")
 
@@ -278,12 +280,22 @@ def _apply_channel(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     cfg = _config_from_args(args)
     if cfg.mode is not OperatorMode.DRY_RUN:
         raise ValueError("Channels work in DRY_RUN only")
-    with OperatorBridgeClient(cfg) as bridge, SyntheticPortalServer() as portal:
-        _, opened = open_driver(portal.base_url, args.driver)
-        with opened as submitter:
-            out = apply_on_channel(
-                bridge, submitter, job_id=args.job_id, target_url=args.url, company=args.company, title=args.title
-            )
+    with OperatorBridgeClient(cfg) as bridge:
+        found = from_records(bridge, args.job_id, args.channel)
+        if "refused" in found:
+            refused = {"job_id": args.job_id, "outcome": "REFUSED", "code": found["refused"], "real_applications": 0}
+            return {"mode": cfg.mode.value} | refused | {"channels": found["channels"]}, 3
+        with SyntheticPortalServer() as portal:
+            _, opened = open_driver(portal.base_url, args.driver)
+            with opened as submitter:
+                out = apply_on_channel(
+                    bridge,
+                    submitter,
+                    job_id=args.job_id,
+                    target_url=found["target_url"],
+                    company=found["company"],
+                    title=found["title"],
+                )
     return {"mode": cfg.mode.value} | out, 0 if out["outcome"] == "CONFIRMED" else 3
 
 

@@ -45,6 +45,10 @@ const TEXT = {
   cv_pdf: "CV (PDF)", cv_docx: "CV (Word)", cover_letter_pdf: "Ön yazı (PDF)", cover_letter_docx: "Ön yazı (Word)", jobs: "CV paketleri", profile: "Profil", backups: "Yedekler", other: "Diğer",
   // mail
   OUTREACH_READY: "Hazır, gönderilmedi", OUTREACH_SENT: "Gönderildi", SEND_UNCERTAIN: "Gönderim belirsiz", RESPONSE_RECEIVED: "Yanıt geldi", FOLLOWUP_DUE: "Hatırlatma zamanı", REPLY: "Yanıt", REJECTION: "Ret", OPT_OUT: "Yazılmasını istemiyor", AUTO_REPLY: "Otomatik yanıt", BOUNCE: "Ulaşmadı", APPLICATION_RECEIPT: "Başvuru makbuzu",
+  // before LIVE
+  cv_delete: "CV dosyası silme", GATE_REPEATED_FAILURE: "Üç denemede de tamamlanamadı", REPEATED_FAILURE: "Üç denemede de tamamlanamadı", SUBMISSION_DISABLED: "Gerçek başvuru anahtarı kapalı", OUTREACH_DISABLED: "Firma e-postası anahtarı kapalı", NO_APPROVED_SCOPE: "Onaylı gönderim kapsamı yok",
+  MAIL_NOT_CONFIGURED: "Gmail bağlı değil", CANDIDATE_CONTACT_MISSING: "İletişim bilgisi eksik", DATA_KEY_MISSING: "Veri şifreleme anahtarı yok", HOSTED_STORAGE_MISSING: "Dosya deposu bağlı değil", PRIVATE_PROFILE_MISSING: "Özel profil yüklü değil", OWNER_TASKS_MISSING: "Todoist bağlı değil", MOTOR_OFF: "Motor kapalı",
+  LIVE_DRIVER_MISSING: "Gerçek form dolduran sürücü henüz yok", NO_PERMITTED_PORTAL: "İzinli portal listesi boş", ANSWERS_MISSING: "Standart aday cevapları eksik", ANSWERS_NOT_READ: "Cevap bankası henüz okunmadı", CV_CLEANUP_DELETE_OFF: "Silme onayı kapalı (CV_CLEANUP_DELETE)",
   // answers
   current_location: "Yaşadığın yer", languages: "Diller", notice_period: "İhbar süresi", relocation: "Taşınma", salary_expectation: "Ücret beklentisi", visa_sponsorship_needed: "Vize sponsorluğu", work_authorization_outside_turkiye: "Türkiye dışında çalışma izni", work_mode_preference: "Çalışma şekli tercihi",
   // history

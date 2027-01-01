@@ -70,6 +70,11 @@ def sync_answers(conn: Conn) -> dict[str, int]:
     """Tells the bridge which answers the owner has approved: names only, never the answers. A job that waited only for
     answers that exist by now goes back into the queue."""
     bank = {k: v for k, v in data("approved_answer_bank").items() if not k.startswith("_")}
+    bank |= {
+        r["key"]: r["value"]
+        for r in conn.execute("select key, value from answer_bank").fetchall()
+        if bank.get(r["key"]) is None and r["key"] in bank
+    }
     for key, value in bank.items():
         conn.execute(
             """insert into answer_keys (key, state) values (%s, %s) on conflict (key) do update set state = excluded.state, updated_at = now()

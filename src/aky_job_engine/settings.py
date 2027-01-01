@@ -58,6 +58,8 @@ class Settings:
     submission_enabled: bool = field(default_factory=lambda: _flag("APPLICATION_SUBMISSION_ENABLED", False))
     outreach_enabled: bool = field(default_factory=lambda: _flag("OUTREACH_SENDING_ENABLED", False))
     auto_scope: bool = field(default_factory=lambda: _flag("AUTO_APPROVED_SCOPE", False))
+    # Its own approval: going LIVE alone deletes no file.
+    cv_delete: bool = field(default_factory=lambda: _flag("CV_CLEANUP_DELETE", False))
     kill_switch: bool = field(default_factory=lambda: _flag("SEND_KILL_SWITCH", False))
     candidate_email: str = field(default_factory=lambda: _secret("CANDIDATE_EMAIL"), repr=False)
     candidate_phone: str = field(default_factory=lambda: _secret("CANDIDATE_PHONE"), repr=False)

@@ -11,6 +11,7 @@ from aky_job_engine import database as db
 from aky_job_engine.adapters.gmail import FakeMail, Gmail, mailer
 from aky_job_engine.adapters.portal import support
 from aky_job_engine.pipelines import classify, outreach, submit, tailor
+from aky_job_engine.security import policy
 from aky_job_engine.security.crypto import CryptoError, email_hash, encrypt
 from aky_job_engine.security.policy import can_send
 from aky_job_engine.settings import config
@@ -97,7 +98,9 @@ def verdict(conn, s, oid):
     return can_send(conn, s, db.one(conn, outreach.JOIN + "where o.id = %s", (oid,)))
 
 
-def test_every_live_condition_is_needed(conn, settings):
+def test_every_live_condition_is_needed(conn, settings, monkeypatch):
+    # the readiness of a hosted project has its own tests (test_safeguards); here each single condition is tried
+    monkeypatch.setattr(policy, "live_blockers", lambda *_: [])
     live, oid = live_row(conn, settings)
     assert verdict(conn, live, oid).allowed
     for change, reason in (({"outreach_enabled": False}, "OUTREACH_DISABLED"), ({"auto_scope": False}, "NO_APPROVED_SCOPE"),

@@ -28,6 +28,7 @@ from aky_job_engine.pipelines import (
     submit,
     tailor,
 )
+from aky_job_engine.security import policy
 from aky_job_engine.state import idempotency as idem
 
 
@@ -444,6 +445,7 @@ def test_posting_with_an_address_is_applied_to_by_mail(conn, settings, monkeypat
     live = dataclasses.replace(settings, dry_run=False, submission_enabled=True, auto_scope=True,
                                candidate_email="p@example.com", candidate_phone="+90 000")  # fmt: skip
     store = storage(settings)
+    monkeypatch.setattr(policy, "live_blockers", lambda *_: [])  # readiness has its own tests
     monkeypatch.setattr(submit, "Gmail", Box)
     monkeypatch.setattr(submit, "storage", lambda _s: store)
     tailor.run(conn, live, store=store)

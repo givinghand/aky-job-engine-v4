@@ -32,6 +32,7 @@ permissions:
 concurrency:
   group: aky-state
   cancel-in-progress: false
+  queue: max   # every waiting run is kept; without it a newer one replaces the one that waits
 jobs:
   add-posting:
     runs-on: ubuntu-24.04

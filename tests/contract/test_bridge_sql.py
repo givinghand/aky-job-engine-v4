@@ -327,6 +327,8 @@ def test_dry_and_live_never_mix(conn, ready, settings):
     assert real == (422, {"error": "DRY_RUN_TAKES_ONLY_SIM_RECEIPTS"})
     # the live world starts empty and takes no simulated receipt
     conn.execute("update automation_state set bridge_mode = 'LIVE'")
+    # LIVE documents need a ready browser motor (test_safeguards); say it is, to try what comes after
+    conn.execute("insert into live_readiness (motor, ready) values ('browser', true)")
     agent.mode = "LIVE"
     # a DRY_RUN token does not follow the bridge into the live world, whatever it asks
     assert agent.get("/v3/queue") == agent.get("/v3/doctor") == (403, {"error": "MODE_MISMATCH"})

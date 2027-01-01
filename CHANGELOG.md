@@ -1,5 +1,15 @@
 # Değişiklikler
 
+## 0.12.0 (2027-01-01): canlıya geçiş güvenceleri
+
+- Platform sağlığı DRY_RUN ve LIVE için ayrı tutulur. Panelden kapatılan (`DISABLED`) platform ikisinde de kapalıdır.
+- CV dosyası silmek ayrı bir onaya bağlı: `CV_CLEANUP_DELETE=true` (varsayılan kapalı) ve DRY_RUN kapalı. DRY_RUN'ı kapatmak tek başına hiçbir dosyayı silmez.
+- `apply-channel` adresi ilan kayıtlarından alır (`GET /v3/jobs/{id}/channels`); elle adres verilmez.
+- Üç kez tamamlanamayan iş hatasının türüne göre ertelenir veya sahibine devredilir.
+- Sahibin panelde verdiği standart cevaplar merkezi cevap bankasında saklanır.
+- LIVE öncesi motor başına hazırlık kontrolü; hazır olmayan motor gerçek gönderim yapmaz. `live-readiness` ve `safeguards-check` işlemleri.
+- GitHub koşuları `queue: max` ile sıraya girer; bekleyen koşu yenisi gelince iptal olmaz. Migration 0021.
+
 ## 0.9.0 (2027-01-01)
 
 - Kayıtlı hedef firmaların kariyer sayfasından okunabilir bir ilan listesi bulunursa kaynak kendiliğinden eklenir; yalnız veritabanında durur.
