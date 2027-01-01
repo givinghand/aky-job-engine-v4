@@ -60,6 +60,8 @@ class Settings:
     auto_scope: bool = field(default_factory=lambda: _flag("AUTO_APPROVED_SCOPE", False))
     # Its own approval: going LIVE alone deletes no file.
     cv_delete: bool = field(default_factory=lambda: _flag("CV_CLEANUP_DELETE", False))
+    # Owner CV archive emails can be disabled so routine copies stay in Supabase Storage and Dashboard only.
+    cv_archive_email: bool = field(default_factory=lambda: _flag("CV_ARCHIVE_EMAIL_ENABLED", True))
     kill_switch: bool = field(default_factory=lambda: _flag("SEND_KILL_SWITCH", False))
     candidate_email: str = field(default_factory=lambda: _secret("CANDIDATE_EMAIL"), repr=False)
     candidate_phone: str = field(default_factory=lambda: _secret("CANDIDATE_PHONE"), repr=False)

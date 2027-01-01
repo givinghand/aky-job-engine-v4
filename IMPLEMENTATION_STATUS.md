@@ -14,12 +14,12 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | Şirket sitesi okuyucusu, kayıttan kaynak ekleme | LIVE_VERIFIED, yalnız DRY_RUN | 1 Ocak 2027: kayıtlı firmaların tamamı işlendi, 16 firmadan ilan okundu, 9 firmada sayfa ayrıştırılamadı: [rapor koşusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53091032249) |
 | Adzuna, Hunter | BLOCKED_BY_USER | Anahtar yok |
 | kariyer.net ve LinkedIn uyarı e-postaları | BLOCKED_BY_USER | Ayrıştırıcı yapay örnekle test edildi. 1 Ocak 2027: son 30 günde gelen 3 kariyer.net e-postasında ilan bağlantısı yok (bilgilendirme), LinkedIn uyarısı yok |
-| Filtre, puanlama, arama alanı | TESTED_DRY_RUN | `rules-8` |
+| Filtre, puanlama, arama alanı | TESTED_DRY_RUN | `rules-10`: zorunlu/tercih ayrımı, anlamlı ve ülke bağlamlı çalışma izni değerlendirmesi, `tests/unit/test_classify.py` |
 | İlana özel CV ve ön yazı | TESTED_DRY_RUN | [docs/CV_RULES.md](docs/CV_RULES.md) |
 | Otomatik portal başvurusu | BLOCKED_BY_PROVIDER | Adaya açık gönderim API'si olan portal yok, [matris](docs/PROVIDER_MATRIX.md) |
-| E-postayla başvuru, firma e-postası | TESTED_DRY_RUN | Gerçek gönderim yapılmadı |
+| E-postayla başvuru, firma e-postası | TESTED_DRY_RUN | Gmail Sent doğrulama ve mutabakatı eklendi (`tests/integration/test_live_pilot_activation.py`), rutin sahip e-posta bildirimleri varsayılan kapalı, `CV_CLEANUP_DELETE=false`; gerçek gönderim yapılmadı |
 | Gmail bağlantısı ve okuma | LIVE_VERIFIED | [Gelen kutusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52966798463). Firmaya gönderim yapılmadı |
-| Todoist | TESTED_DRY_RUN | Proje okunuyor, gerçek görev açılmadı |
+| Todoist | TESTED_DRY_RUN | Proje okunuyor, rutin `APPLY_BY_HAND` (öncelik 4) panele ayrıldı, Todoist kritik müdahaleler için; gerçek görev açılmadı |
 | Ortak köprü (SQL ve Edge Function) | LIVE_VERIFIED, yalnız DRY_RUN | 31 Aralık 2026: `quick-responder` adıyla kurulu, [28 canlı denetim](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52976886357) geçti. `intake`, `jd` ve `result` için başarılı yazma yalnız `tests/contract` içinde denendi |
 | Kalıcı makine kimliği, kendini yenileyen token | LIVE_VERIFIED, yalnız DRY_RUN | 31 Aralık 2026: kurulu köprüde geçici bir kimlikle [21 denetim](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52985243027) geçti |
 | On motor, ayrı anahtar ve kayıt | LIVE_VERIFIED, yalnız DRY_RUN | 31 Aralık 2026: dokuz motor çalıştı ve [kaydını yazdı](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53011258614). Kapatılan motor [iş yapmadı](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53010702624). `browser` motoru Antigravity'den henüz çalışmadı |
@@ -31,7 +31,7 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | Özel alanda silme | LIVE_VERIFIED, uydurma tek dosyayla | [Yazma, silme, tekrar silme](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53016425078). Gerçek paket silinmedi |
 | CV'nin yeniden üretimi | LIVE_VERIFIED | Canlıdaki 6 paketin metni aynı, 2'sinin PDF'si bayt bayt aynı: [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53016508069) |
 | Başvuru sonrası arşiv e-postası | TESTED_DRY_RUN | Gerçek başvuru olmadığı için Gmail ile denenmedi |
-| Bulut operatörü (`operators/`) | TESTED_DRY_RUN | İstemcisi canlı köprüyle çalıştı. Antigravity ortamından henüz bağlanmadı |
+| Bulut operatörü (`operators/`) | LIVE_VERIFIED, yalnız DRY_RUN | 1 Ocak 2027: Antigravity Remote ortamından `antigravity-cloud-v4` kimliğiyle canlı köprüye bağlandı (`doctor`, `status`, `platforms`, `flow`, `queue` PASS, otomatik token yenileme aktif) ve Playwright/Chromium `rehearsal --driver auto` PASS (`real_applications: 0`). Zamanlanmış gözetimsiz Remote otomasyonu NOT_VERIFIED |
 | Supabase Cron zamanlayıcısı | LIVE_VERIFIED | 31 Aralık 2026: iki ayrı planlı sıra (08:17 ve 13:17 UTC) kendiliğinden başladı ve bitti. Bu depoda: [ilan toplama](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52971930048), [gelen kutusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52972657203), [firma iletişimi, gönderim yok](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52973356864) |
 | Şifreli yedek ve geri yükleme | LIVE_VERIFIED | Yedek alındı, boş veritabanına geri yüklendi, sağlama toplamı tuttu: [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52966877319) |
 | Çok kanallı başvuru defteri, gönderim öncesi denetimler | TESTED_DRY_RUN | `tests/contract/test_channels.py`, [docs/CHANNELS.md](docs/CHANNELS.md). operatör `apply-channel` ile çağırır, Antigravity ortamında henüz çalışmadı |

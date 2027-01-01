@@ -131,3 +131,59 @@ def test_a_degree_in_another_field_waits_for_a_person():
     assert score("Project Manager", text + need, "Istanbul", None).status != "SHORTLISTED"
     also = need.replace("electrical", "civil")
     assert "OTHER_DISCIPLINE" not in score("Project Manager", text + also, "Istanbul", None).flags
+
+
+def test_preferred_qualifications_do_not_block_mandatory_ones_do():
+    pref = " Fluent German is a plus. PMP preferred. Mechanical engineering degree is desirable."
+    s_pref = score("Project Controls Manager", BODY + pref, "Istanbul, Türkiye", "hybrid")
+    assert s_pref.status == "SHORTLISTED"
+    assert not ({"LANGUAGE_REQUIREMENT", "LICENCE_REQUIRED", "OTHER_DISCIPLINE"} & set(s_pref.flags))
+
+    req = " Fluent German is required. PMP is mandatory."
+    s_req = score("Project Controls Manager", BODY + req, "Istanbul, Türkiye", "hybrid")
+    assert s_req.status == "REVIEW_REQUIRED"
+    assert {"LANGUAGE_REQUIREMENT", "LICENCE_REQUIRED"} <= set(s_req.flags)
+
+
+def test_work_authorization_meaning_and_country_context():
+    willing = lambda _country=None: "No, willing to relocate and obtain work permit"  # noqa: E731
+    authorized_eu = lambda c=None: "Yes, EU citizen" if c == "EU" else "No, requires sponsorship"  # noqa: E731
+
+    # EU job without explicit no-sponsorship: willing candidate is not stuck in WORK_AUTHORIZATION_UNCLEAR
+    eu_open = score("Project Controls Manager", BODY, "Frankfurt, Germany", "hybrid", authorization=willing)
+    assert "WORK_AUTHORIZATION_QUESTION" in eu_open.flags
+    assert "WORK_AUTHORIZATION_UNCLEAR" not in eu_open.flags
+    assert eu_open.status == "SHORTLISTED"
+
+    # EU job explicitly forbidding sponsorship: willing/needs-sponsorship candidate is still rejected
+    eu_closed = score(
+        "Project Controls Manager",
+        BODY + " Must already hold authorization to work without visa sponsorship.",
+        "Frankfurt, Germany",
+        "hybrid",
+        authorization=willing,
+    )
+    assert "NO_WORK_AUTHORIZATION_PATH" in eu_closed.rejected
+
+    # Candidate already authorized in EU is NOT rejected by no-sponsorship clause in EU
+    eu_ok = score(
+        "Project Controls Manager",
+        BODY + " Must already hold authorization to work without visa sponsorship.",
+        "Frankfurt, Germany",
+        "hybrid",
+        authorization=authorized_eu,
+    )
+    assert "NO_WORK_AUTHORIZATION_PATH" not in eu_ok.rejected
+    assert eu_ok.status == "SHORTLISTED"
+
+    # North America without stated sponsorship still flags NO_SPONSORSHIP_STATED when candidate needs sponsorship
+    na_unsp = score("Project Controls Manager", BODY, "Austin, TX", "hybrid", authorization=willing)
+    assert "NO_SPONSORSHIP_STATED" in na_unsp.flags
+    assert na_unsp.status == "REVIEW_REQUIRED"
+
+
+def test_seniority_mention_does_not_force_manual_review_for_strong_target_fit():
+    text = BODY.replace("5+ years", "10+ years")
+    s = score("Project Controls Manager", text, "Istanbul, Türkiye", "hybrid")
+    assert "SENIORITY_UNCLEAR" in s.flags
+    assert s.status == "SHORTLISTED"

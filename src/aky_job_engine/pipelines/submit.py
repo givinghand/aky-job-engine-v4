@@ -81,7 +81,14 @@ class EmailPortal:
 
     def submit(self, application_id: int, files: dict[str, str]) -> str:
         msg = self.compose_message(files)
-        return self.mail.send(self.to, msg["subject"], msg["body"], self.key, files=msg["attached"])
+        message_id = self.mail.send(self.to, msg["subject"], msg["body"], self.key, files=msg["attached"])
+        if hasattr(self.mail, "find_sent"):
+            verified = self.mail.find_sent(self.key, msg["subject"])
+            if not verified:
+                # SMTP accepted the message but Sent verification has not seen it yet: mark uncertain, never resend.
+                raise RuntimeError("EMAIL_NOT_SEEN_IN_SENT")
+            return verified
+        return message_id
 
 
 def route(app: dict[str, Any]) -> str:
@@ -142,14 +149,14 @@ def hand_out(conn: Conn, s: Settings) -> dict[str, int]:
         else:
             transition(conn, "applications", app["id"], "MANUAL_ONLY")
             why = config("policy")["portal_support"].get(app["provider"], {}).get("why", "")
-            strong = app["total_score"] >= config("policy")["manual_task_min_score"]
+            # Priority 4 keeps routine manual applications on the Dashboard without creating Todoist noise.
             manual.add(
                 conn,
                 f"apply:{app['id']}",
                 "APPLY_BY_HAND",
                 f"Open the posting, upload the prepared CV and letter ({app['storage_keys']['cv_pdf']}), submit, then record the receipt number. {why}",
                 s.dry_run,
-                2 if strong else 4,
+                4,
                 app["job_id"],
                 app["id"],
                 app["apply_url"],

@@ -158,15 +158,16 @@ def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any
     from .state import motors
 
     work = _work(conn, s, a)
-    out: dict[str, Any] = {"reconcile": reconcile.run(conn, s), "answers": channels.sync_answers(conn)}
+    mail = Gmail() if configured() else None
+    out: dict[str, Any] = {"reconcile": reconcile.run(conn, s, mail), "answers": channels.sync_answers(conn)}
     out["live_readiness"] = readiness.record(conn, s, ("api_submission", "browser"))
     for m in ("scoring", "cv"):
         out[m] = motors.run(conn, s, m, work[m])
     out["cv_recovery"] = packs.recover(conn, s, storage(s))
     out["hand_out"] = submit.hand_out(conn, s)
     out["api_submission"] = motors.run(conn, s, "api_submission", work["api_submission"])
-    if configured():
-        out["digest"] = digest.run(conn, s, Gmail(), storage(s))
+    if mail is not None:
+        out["digest"] = digest.run(conn, s, mail, storage(s))
     out["todoist"] = manual.sync(conn, s)
     out["cleanup"] = motors.run(conn, s, "cleanup", work["cleanup"])
     return motors.raise_failed(out)
@@ -590,6 +591,8 @@ def _to_owner(s: Settings, subject: str, lines: list[str]) -> dict[str, Any]:
     if not _in_public_log():
         print("\n".join(lines))
         return {"rows": len(lines)}
+    if os.environ.get("OWNER_EMAIL_NOTIFICATIONS_ENABLED", "").strip().lower() == "false":
+        return {"rows": len(lines), "mailed": False}
     from .adapters.gmail import Gmail, configured
 
     if not lines or not configured() or not s.candidate_email:

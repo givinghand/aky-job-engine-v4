@@ -85,6 +85,39 @@ def answer_lookup(conn: Conn, key: str) -> Callable[..., str | None]:
     return lookup
 
 
+_AUTH_NEEDS_PERMIT = re.compile(
+    r"^(no|hay[ıi]r|false)\b|requires? (a )?(visa|work permit|sponsorship)|"
+    r"(visa|work permit|blue card|sponsorship) (is )?(needed|required)|"
+    r"need(s|ing)? (a )?(visa|work permit|sponsorship)|"
+    r"willing to (relocate|obtain|apply|complete)|"
+    r"(çalışma izni|vize|sponsorluk)\s*(gerekli|gerekiyor|lazım)|"
+    r"not (currently )?authori[sz]ed|no (existing )?(work )?permit",
+    re.I,
+)
+_AUTH_YES = re.compile(
+    r"^(yes|evet|true)\b|\b(citizen|permanent resident|right to work|already authori[sz]ed|"
+    r"legally authori[sz]ed|hold(s|ing)? (a )?(valid )?(work permit|eu blue card|residence permit))\b",
+    re.I,
+)
+
+
+def interpret_work_authorization(answer: str | None) -> str:
+    """Meaning of a candidate's work-authorization answer: AUTHORIZED, NEEDS_SPONSORSHIP, or UNKNOWN.
+
+    Negative or permit-needed answers are matched before affirmative keywords so phrases such as
+    'No, requires sponsorship' or 'EU Blue Card needed' are never misread as holding authorization.
+    """
+    text = (answer or "").strip()
+    if not text:
+        return "UNKNOWN"
+    if _AUTH_NEEDS_PERMIT.search(text):
+        return "NEEDS_SPONSORSHIP"
+    if _AUTH_YES.search(text):
+        return "AUTHORIZED"
+    # Any other non-empty explicit answer from the owner is treated conservatively as needing permit verification.
+    return "NEEDS_SPONSORSHIP"
+
+
 def resolve_answer(conn: Conn, key: str, *, country: str | None = None, role_family: str | None = None) -> str | None:
     return answer_lookup(conn, key)(country, role_family)
 
@@ -98,11 +131,13 @@ def sync_answers(conn: Conn) -> dict[str, int]:
         for r in conn.execute("select key, value from answer_bank").fetchall()
         if bank.get(r["key"]) is None and r["key"] in bank
     }
+    scoped_keys = {r["key"] for r in conn.execute("select distinct key from answer_bank_scopes").fetchall()}
     for key, value in bank.items():
+        approved = value is not None or key in scoped_keys
         conn.execute(
             """insert into answer_keys (key, state) values (%s, %s) on conflict (key) do update set state = excluded.state, updated_at = now()
                where answer_keys.state <> excluded.state""",
-            (key, "ASK_OWNER" if value is None else "APPROVED"),
+            (key, "APPROVED" if approved else "ASK_OWNER"),
         )
     conn.execute("delete from answer_keys where not key = any(%s)", (list(bank),))
     conn.execute(
@@ -115,4 +150,5 @@ def sync_answers(conn: Conn) -> dict[str, int]:
              and not exists (select 1 from form_questions q where q.application_id = m.application_id and q.answered_at is null)"""
     ).rowcount
     conn.commit()
-    return {"approved": sum(v is not None for v in bank.values()), "missing": sum(v is None for v in bank.values()), "jobs_back": back}  # fmt: skip
+    approved_count = sum(v is not None or k in scoped_keys for k, v in bank.items())
+    return {"approved": approved_count, "missing": len(bank) - approved_count, "jobs_back": back}

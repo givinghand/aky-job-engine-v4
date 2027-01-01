@@ -42,7 +42,8 @@ jobs:
       SEARCH_AREAS: ${{ vars.SEARCH_AREAS || '' }}
       DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || vars.DRY_RUN || 'true' }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-      APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'true' }}
+      APPLY_DIGEST_ENABLED: ${{ vars.APPLY_DIGEST_ENABLED || 'false' }}
+      CV_ARCHIVE_EMAIL_ENABLED: ${{ vars.CV_ARCHIVE_EMAIL_ENABLED || 'false' }}
       SUPABASE_STORAGE_CREDENTIAL: ${{ secrets.SUPABASE_STORAGE_CREDENTIAL }}
       CANDIDATE_EMAIL: ${{ secrets.CANDIDATE_EMAIL }}
       CANDIDATE_PHONE: ${{ secrets.CANDIDATE_PHONE }}
@@ -51,7 +52,8 @@ jobs:
       APPLICATION_SUBMISSION_ENABLED: ${{ vars.APPLICATION_SUBMISSION_ENABLED || 'false' }}
       AUTO_APPROVED_SCOPE: ${{ vars.AUTO_APPROVED_SCOPE || 'false' }}
       SEND_KILL_SWITCH: ${{ vars.SEND_KILL_SWITCH || 'false' }}
-      MAX_APPLICATIONS_PER_DAY: ${{ vars.MAX_APPLICATIONS_PER_DAY || '3' }}
+      CV_CLEANUP_DELETE: ${{ vars.CV_CLEANUP_DELETE || 'false' }}
+      MAX_APPLICATIONS_PER_DAY: ${{ vars.MAX_APPLICATIONS_PER_DAY || '1' }}
       TODOIST_PROJECT_ID: ${{ vars.TODOIST_PROJECT_ID || '' }}
       TODOIST_SECTION_ID: ${{ vars.TODOIST_SECTION_ID || '' }}
     steps:
