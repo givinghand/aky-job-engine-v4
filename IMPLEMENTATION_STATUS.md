@@ -11,7 +11,7 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | Tek aktif motor, geçiş | LIVE_VERIFIED | Aday depo planlı işi [yapmadı](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52966531512), [geçiş](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52967078073) sonrası önceki depo iş yapmadan bitti |
 | Greenhouse, Lever, Ashby, SmartRecruiters, Jobicy | LIVE_VERIFIED | 23 kaynak, 1026 ilan okundu: [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/52966681192) |
 | Recruitee, Personio, Workable, Teamtailor okuyucuları | TESTED_DRY_RUN | `tests/unit/test_site_readers.py` |
-| Şirket sitesi okuyucusu, kayıttan kaynak ekleme | TESTED_DRY_RUN | 1 Ocak 2027 canlı ölçüm (saklamadan): [koşu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53082535523) |
+| Şirket sitesi okuyucusu, kayıttan kaynak ekleme | LIVE_VERIFIED, yalnız DRY_RUN | 1 Ocak 2027: kayıtlı firmaların tamamı işlendi, 16 firmadan ilan okundu, 9 firmada sayfa ayrıştırılamadı: [rapor koşusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53091032249) |
 | Adzuna, Hunter | BLOCKED_BY_USER | Anahtar yok |
 | kariyer.net ve LinkedIn uyarı e-postaları | BLOCKED_BY_USER | Ayrıştırıcı yapay örnekle test edildi. 1 Ocak 2027: son 30 günde gelen 3 kariyer.net e-postasında ilan bağlantısı yok (bilgilendirme), LinkedIn uyarısı yok |
 | Filtre, puanlama, arama alanı | TESTED_DRY_RUN | `rules-8` |
