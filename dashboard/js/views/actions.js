@@ -82,6 +82,6 @@ export function actions(d, api) {
       d.uncertain.length > 0 && note("Emin olmadan \"Gitmedi\" deme.")),
     card(`Yeniden değerlendirme (${num(d.handoffs.length)})`, list(d.handoffs, (r) => [about(r), h("small", {}, label(r.reason)),
       step(api, { action: "requeue", args: { id: r.application_id }, button: "Yeniden değerlendir", question: "Bu iş yeniden operatör kuyruğuna alınsın mı?" })], "Sana devredilmiş iş yok.")),
-    d.history.length > 0 && card("Panelden yaptıkların", h("ul", { class: "plainlist" }, d.history.map((x) => h("li", {}, `${x.action} ${x.target}: ${x.state ?? ""} · `, when(x.at))))),
+    d.history.length > 0 && card("Panelden yaptıkların", h("ul", { class: "plainlist" }, d.history.map((x) => h("li", {}, `${x.action === "import_discovery_json" ? label(x.action) : x.action} ${x.target}: ${x.state ?? ""} · `, when(x.at))))),
   ];
 }

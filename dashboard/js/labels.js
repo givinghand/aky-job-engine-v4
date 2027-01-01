@@ -57,6 +57,7 @@ const TEXT = {
   STATE: "Durum değişti", CV_BUILT: "CV üretildi", FILES_DELETED: "Dosyalar silindi", FILES_MADE_AGAIN: "Dosyalar yeniden üretildi", CV_HELD: "CV tutuldu", CV_RELEASED: "CV bırakıldı", MANUAL_OVERRIDE: "Kararı sen değiştirdin", CLOSED_AT_SOURCE: "Kaynakta kapandı", RECEIPT_RECORDED: "Makbuz kaydedildi",
   NOT_SUBMITTED: "Gönderilmediği doğrulandı", SUBMIT_BLOCKED: "Gönderim engellendi", FULL_TEXT_SEARCHED: "Tam metin arandı", LEASE_EXPIRED: "Operatörün süresi doldu", BRIDGE_CLAIM: "Operatör işi aldı", BRIDGE_PACK: "Operatör belgeleri aldı", BRIDGE_RESULT: "Operatör sonuç bildirdi", BRIDGE_RELEASE: "Operatör işi bıraktı", BRIDGE_HANDOFF: "Operatör işi sana devretti",
   SIMULATION_SKIPPED_ANSWER_GAP: "Simülasyonda eksik cevap geçildi",
+  import_discovery_json: "JSON ile ilan aktarımı",
   // health
   DISCOVER_STALE: "36 saattir ilan taraması yok", ALL_SOURCES_FAILING: "Hiçbir kaynak çalışmıyor", SOURCE_FAILED: "Çalışmayan kaynak var", WORK_OLDER_THAN_24H: "24 saatten eski bekleyen iş var", WORK_DEAD: "Tekrarı biten iş var", RECEIPT_WAITING_4H: "Makbuz 4 saattir bekleniyor", SIDE_EFFECT_UNCERTAIN: "Sonucu belirsiz işlem var",
   GMAIL_REAUTH_NEEDED: "Gmail bağlantısı yenilenmeli", SCHEDULE_SLOT_FAILED: "Planlı bir koşu başarısız oldu", SCHEDULER_SILENT: "Zamanlayıcı sessiz", LEASE_UNCERTAIN: "Operatörün sonucu belirsiz", MOTOR_FAILING: "Hata veren motor var", BATCH_WAITING_2H: "Toplu iş 2 saattir bekliyor", CV_ARCHIVE_FAILED: "CV arşivi başarısız", CV_ARCHIVE_LATE: "CV arşivi gecikti",

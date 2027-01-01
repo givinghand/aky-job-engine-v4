@@ -1,6 +1,7 @@
 import { badge, card, day, empty, facts, h, note, num, out, select, table, when, world } from "../ui.js";
 import { label, options } from "../labels.js";
 import { packCard } from "./cvs.js";
+import { importer } from "./import.js";
 
 const FILTERS = ["q", "status", "min", "days", "source", "channel", "application", "world", "sort", "offset"];
 const go = (args) => { location.hash = "#/ilanlar?" + new URLSearchParams(Object.entries(args).filter(([, v]) => v)); };
@@ -8,10 +9,11 @@ const go = (args) => { location.hash = "#/ilanlar?" + new URLSearchParams(Object
 export const jobs = {
   path: "ilanlar", title: "İlanlar", icon: "list",
   load: (api, args) => api.view("jobs", Object.fromEntries(FILTERS.filter((k) => args[k]).map((k) => [k, args[k]]))),
-  render({ data: d }, args) {
+  render({ data: d }, args, api) {
     const change = (e) => go({ ...args, [e.target.name]: e.target.value, offset: "" });
     const at = Number(args.offset) || 0, active = FILTERS.filter((k) => !["sort", "offset", "q"].includes(k) && args[k]).length;
     return [
+      importer(api),
       card(null,
         h("form", { class: "search", onsubmit: (e) => { e.preventDefault(); go({ ...args, q: e.target.q.value.trim(), offset: "" }); } },
           h("input", { type: "search", name: "q", placeholder: "Şirket veya pozisyon ara", "aria-label": "Şirket veya pozisyon ara", value: args.q ?? "", maxlength: "80" }), h("button", { class: "plain" }, "Ara")),

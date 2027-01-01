@@ -52,3 +52,9 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 ## Assisted applications (migration 0025)
 
 Tested locally with invented data only. Not LIVE_VERIFIED: extension against a real portal, real follow-up mail, real reply matching.
+
+## JSON import on the panel (migration 0026)
+
+Tested with invented postings only (`tests/dashboard/test_import.py`: RPC, intake, CV, file and paste in a browser). Not yet
+verified with a real discovery file on the hosted project.
+

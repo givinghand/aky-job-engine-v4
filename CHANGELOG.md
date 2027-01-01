@@ -2,6 +2,7 @@
 
 ## Assisted applications
 
+- JSON import of postings on the panel (file or paste), through the usual intake and preparation chain; nothing is sent (migration 0026).
 - The owner applies with the Chrome extension (`extension/`, API `docs/ASSISTANT_API.md`). Unattended submission is off (`assisted: true` in `config/operations.yaml`).
 - Drafts are prepared before the application; one mail follows only a confirmed application and the owner's approval on the panel (migration 0025).
 
