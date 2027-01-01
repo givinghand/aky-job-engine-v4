@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
@@ -216,24 +216,40 @@ def read_alerts(conn: Conn, mail: Gmail) -> dict[str, int]:
     return counts
 
 
+# What may be named in a public log: the alert platforms' own hosts and the fixed words of their link paths.
+PLATFORMS = ("linkedin.com", "kariyer.net", "indeed.com", "glassdoor.com", "google.com")
+PARAMS = {"jk", "vjk", "jl", "jobListingId", "currentJobId", "url", "q", "id", "ilanId", "jobId", "trackingId", "upn"}
+
+
+def _platform(host: str) -> str:
+    return host if any(host == d or host.endswith("." + d) for d in PLATFORMS) else "other-host"
+
+
+def _pattern(url: str) -> str:
+    p = urlsplit(url)
+    path = "/".join(
+        x if x in PLAIN else "{n}" if x.isdigit() else "{w-n}" if re.search(r"-\d{4,}$", x) else "{w}"
+        for x in p.path.split("/")[:5]
+        if x
+    )
+    keys = sorted({k for k, _ in parse_qsl(p.query)} & PARAMS)
+    return f"{_platform(p.hostname or '')}/{path}" + (f"?{','.join(keys)}" if keys else "")
+
+
 def shapes(mail: Gmail, days: int = 30) -> list[str]:
-    """How alert mails are built: sender host, link hosts and path patterns. No subject, name, id or text leaves here."""
+    """How alert mails are built: platform hosts, path patterns and counts. No subject, name, id or text leaves here."""
     seen: Counter[str] = Counter()
     for m in mail.alerts(ALERT_QUERY, days):
-        host = m.sender.rsplit("@", 1)[-1]
+        host = _platform(m.sender.rsplit("@", 1)[-1])
         found = len(postings(m.links, m.text))
         links: Counter[str] = Counter()
-        for url, _ in m.links:
-            p = urlsplit(url)
-            path = "/".join(
-                x if x in PLAIN else "{n}" if x.isdigit() else "{w-n}" if re.search(r"-\d{4,}$", x) else "{w}"
-                for x in p.path.split("/")[:5]
-                if x
-            )
-            links[f"{p.hostname}/{path}"] += 1
-        top = ", ".join(f"{k} x{n}" for k, n in links.most_common(6))
+        for url, label in m.links:
+            lines = [x for x in label.splitlines() if x.strip()]
+            mark = f" t{min(len(lines), 5)}" + ("·" if "·" in label else "")
+            links[_pattern(url) + mark] += 1
+        top = ", ".join(f"{k} x{n}" for k, n in links.most_common(12))
         seen[f"{host} | {found} ilan | {top}"] += 1
-    return [f"{n}x {line}" for line, n in seen.most_common(40)]
+    return [f"{n}x {line}" for line, n in seen.most_common(20)]
 
 
 def _alert(conn: Conn, m: Incoming) -> int:

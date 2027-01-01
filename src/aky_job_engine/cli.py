@@ -242,7 +242,10 @@ def _alert_shapes(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str
     from .adapters.gmail import Gmail
     from .pipelines import inbox
 
-    return _to_owner(s, "Uyarı e-postalarının yapısı", inbox.shapes(Gmail()))
+    lines = inbox.shapes(Gmail())
+    for line in lines:  # built to be safe in a public log: platform hosts, patterns and counts only
+        print(line, file=sys.stderr)
+    return _to_owner(s, "Uyarı e-postalarının yapısı", lines)
 
 
 def _report(conn: db.Conn, s: Settings, a: argparse.Namespace) -> None:
