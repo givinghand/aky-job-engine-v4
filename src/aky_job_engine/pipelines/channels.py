@@ -118,6 +118,130 @@ def interpret_work_authorization(answer: str | None) -> str:
     return "NEEDS_SPONSORSHIP"
 
 
+_SALARY_CURRENCIES = {
+    "$": "USD",
+    "usd": "USD",
+    "€": "EUR",
+    "eur": "EUR",
+    "£": "GBP",
+    "gbp": "GBP",
+    "tl": "TRY",
+    "try": "TRY",
+    "₺": "TRY",
+    "aed": "AED",
+    "sar": "SAR",
+}
+_SALARY_FLOOR_RE = re.compile(
+    r"(?:min(?:imum)?|floor|en az)\D{0,24}([\$€£₺])?\s*(\d{1,3}(?:[.,]\d{3})+|\d{3,7})\s*(usd|eur|gbp|try|tl|aed|sar|[\$€£₺])?\s*"
+    r"(?:/\s*|per\s+)?(month(?:ly)?|mo|ay(?:l[ıi]k)?|year(?:ly)?|annual(?:ly)?|yr|y[ıi]l(?:l[ıi]k)?)?",
+    re.I,
+)
+_POSTED_SALARY_RE = re.compile(
+    r"(?:[\$€£₺]\s*\d[\d.,]*(?:\s*[kK])?|\d[\d.,]*(?:\s*[kK])?\s*(?:usd|eur|gbp|try|tl|aed|sar)\b)"
+    r"(?:\s*(?:-|–|to)\s*(?:[\$€£₺]\s*)?\d[\d.,]*(?:\s*[kK])?(?:\s*(?:usd|eur|gbp|try|tl|aed|sar)\b)?)?",
+    re.I,
+)
+
+
+def _parse_amount(raw: str) -> float | None:
+    s = raw.strip().lower()
+    mult = 1000.0 if s.endswith("k") else 1.0
+    if mult > 1.0:
+        s = s[:-1].strip()
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", s):
+        s = s.replace(",", "").replace(".", "")
+    else:
+        s = s.replace(",", "")
+    try:
+        return float(s) * mult
+    except ValueError:
+        return None
+
+
+def _period_from(text: str) -> str | None:
+    if re.search(
+        r"\b(year(?:ly)?|annual(?:ly)?|per\s+year|p\.?a\.?|yr|y[ıi]l(?:l[ıi]k)?)\b|/\s*(yr|year)\b", text, re.I
+    ):
+        return "annual"
+    if re.search(r"\b(month(?:ly)?|per\s+month|mo|ay(?:l[ıi]k)?)\b|/\s*(mo|month)\b", text, re.I):
+        return "monthly"
+    return None
+
+
+def _basis_from(text: str) -> str | None:
+    has_net = bool(re.search(r"\bnet\b", text, re.I))
+    has_gross = bool(re.search(r"\b(gross|br[üu]t)\b", text, re.I))
+    if has_net and not has_gross:
+        return "net"
+    if has_gross and not has_net:
+        return "gross"
+    return None
+
+
+def parse_salary_floor(answer: str | None) -> tuple[float, str, str, str] | None:
+    """Extract (monthly_amount, currency, basis) from a candidate's salary_expectation answer.
+
+    Returns (amount, currency, period, basis) where period is 'monthly' or 'annual' and basis is 'net' or 'gross'.
+    Returns None if the answer does not state an unambiguous numeric floor.
+    """
+    text = (answer or "").strip()
+    if not text:
+        return None
+    m = _SALARY_FLOOR_RE.search(text)
+    if not m:
+        return None
+    amount = _parse_amount(m.group(2))
+    sym = (m.group(1) or m.group(3) or "").strip().lower()
+    currency = _SALARY_CURRENCIES.get(sym)
+    if amount is None or amount <= 0 or not currency:
+        return None
+    period = _period_from(m.group(4) or text)
+    basis = _basis_from(text)
+    if not period or not basis:
+        return None
+    return amount, currency, period, basis
+
+
+def posting_salary_below_floor(text: str, candidate_answer: str | None) -> bool:
+    """True only when the posting states an explicit salary upper bound in the same currency, period (or convertible
+    monthly/annual), and net/gross basis that is strictly below the candidate's minimum floor.
+
+    Unstated salaries, mismatched currencies, or ambiguous net-vs-gross postings are never rejected.
+    """
+    floor = parse_salary_floor(candidate_answer)
+    if not floor or not text:
+        return False
+    floor_amount, floor_currency, floor_period, floor_basis = floor
+    floor_monthly = floor_amount / 12.0 if floor_period == "annual" else floor_amount
+
+    best_upper_monthly: float | None = None
+    for m in _POSTED_SALARY_RE.finditer(text):
+        snippet = m.group(0)
+        around = text[max(0, m.start() - 60) : min(len(text), m.end() + 60)]
+        cur_match = re.search(r"([\$€£₺]|\b(?:usd|eur|gbp|try|tl|aed|sar)\b)", snippet, re.I)
+        if not cur_match:
+            continue
+        currency = _SALARY_CURRENCIES.get(cur_match.group(1).lower())
+        if currency != floor_currency:
+            continue
+        period = _period_from(around)
+        basis = _basis_from(around)
+        if not period or basis != floor_basis:
+            continue
+        nums = [
+            val
+            for raw in re.findall(r"\d[\d.,]*(?:\s*[kK])?", snippet)
+            if (val := _parse_amount(raw)) is not None and val > 0
+        ]
+        if not nums:
+            continue
+        upper = max(nums)
+        upper_monthly = upper / 12.0 if period == "annual" else upper
+        if best_upper_monthly is None or upper_monthly > best_upper_monthly:
+            best_upper_monthly = upper_monthly
+    return best_upper_monthly is not None and best_upper_monthly < floor_monthly
+
+
 def resolve_answer(conn: Conn, key: str, *, country: str | None = None, role_family: str | None = None) -> str | None:
     return answer_lookup(conn, key)(country, role_family)
 

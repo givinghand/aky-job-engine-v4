@@ -187,3 +187,48 @@ def test_seniority_mention_does_not_force_manual_review_for_strong_target_fit():
     s = score("Project Controls Manager", text, "Istanbul, Türkiye", "hybrid")
     assert "SENIORITY_UNCLEAR" in s.flags
     assert s.status == "SHORTLISTED"
+
+
+def test_salary_floor_screening_respects_country_basis_and_period():
+    # Synthetic example floors only (never candidate data).
+    floors = lambda c=None: "Minimum 2000 USD/month net" if c == "TR" else "Minimum 3500 USD/month net"  # noqa: E731
+
+    # Unstated salary is never rejected.
+    assert score("Project Controls Manager", BODY, "Istanbul, Türkiye", "hybrid", salary=floors).status == "SHORTLISTED"
+
+    # Upper bound strictly below TR monthly net floor -> rejected.
+    low_tr = BODY + " Compensation: 1,200 - 1,800 USD per month net."
+    assert (
+        "BELOW_SALARY_FLOOR"
+        in score("Project Controls Manager", low_tr, "Istanbul, Türkiye", "hybrid", salary=floors).rejected
+    )
+
+    # Same range in gross (basis mismatch) is NOT rejected because net != gross.
+    gross_tr = BODY + " Compensation: 1,200 - 1,800 USD per month gross."
+    assert (
+        "BELOW_SALARY_FLOOR"
+        not in score("Project Controls Manager", gross_tr, "Istanbul, Türkiye", "hybrid", salary=floors).rejected
+    )
+
+    # Upper bound meeting TR floor but below international floor: accepted in TR, rejected abroad.
+    mid_range = BODY + " Compensation: 2,200 - 2,800 USD/month net."
+    assert (
+        "BELOW_SALARY_FLOOR"
+        not in score("Project Controls Manager", mid_range, "Istanbul, Türkiye", "hybrid", salary=floors).rejected
+    )
+    assert (
+        "BELOW_SALARY_FLOOR"
+        in score("Project Controls Manager", mid_range, "Berlin, Germany", "hybrid", salary=floors).rejected
+    )
+
+    # Annual net salary converted properly (36,000 USD/year net = 3,000/mo < 3,500/mo international floor).
+    annual_low = BODY + " Salary: 30,000 - 36,000 USD/year net."
+    assert (
+        "BELOW_SALARY_FLOOR"
+        in score("Project Controls Manager", annual_low, "Berlin, Germany", "hybrid", salary=floors).rejected
+    )
+    annual_ok = BODY + " Salary: 42,000 - 54,000 USD/year net."
+    assert (
+        "BELOW_SALARY_FLOOR"
+        not in score("Project Controls Manager", annual_ok, "Berlin, Germany", "hybrid", salary=floors).rejected
+    )

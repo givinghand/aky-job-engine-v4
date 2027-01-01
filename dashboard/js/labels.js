@@ -23,7 +23,7 @@ const TEXT = {
   role: "Görev uyumu", office: "Ofis ağırlığı", location: "Konum", seniority: "Kıdem", company: "Şirket",
   PROJECT_CONTROLS_PMO: "Proje kontrol ve PMO", COST_VALUE_ENGINEERING: "Maliyet ve değer mühendisliği", CONTRACTS_COMMERCIAL: "Sözleşme ve ticari yönetim", TENDER_BID_MANAGEMENT: "İhale ve teklif yönetimi", TECHNICAL_ADVISORY_EPCM: "Teknik danışmanlık ve EPCM",
   LOW_SCORE: "Puan düşük", UNRELATED_TITLE: "Unvan ilgisiz", UNRELATED_FUNCTION: "İş alanı ilgisiz", OUT_OF_DOMAIN: "Sektör dışı", SITE_ROLE: "Saha görevi", QS_ROLE: "Metraj görevi", SITE_FOCUS: "Saha ağırlıklı", QUANTITY_FOCUS: "Metraj ağırlıklı",
-  OUTSIDE_SEARCH_AREA: "Arama alanı dışında", NO_WORK_AUTHORIZATION_PATH: "Çalışma izni yolu yok", NEEDS_JD: "Tam metin eksik", SITE_SHARE_UNCLEAR: "Saha payı belirsiz", LANGUAGE_REQUIREMENT: "Dil şartı var", UNKNOWN_LOCATION: "Konum belirsiz",
+  OUTSIDE_SEARCH_AREA: "Arama alanı dışında", NO_WORK_AUTHORIZATION_PATH: "Çalışma izni yolu yok", BELOW_SALARY_FLOOR: "Maaş aralığı minimum beklentinin altında", NEEDS_JD: "Tam metin eksik", SITE_SHARE_UNCLEAR: "Saha payı belirsiz", LANGUAGE_REQUIREMENT: "Dil şartı var", UNKNOWN_LOCATION: "Konum belirsiz",
   WORK_AUTHORIZATION_UNCLEAR: "Çalışma izni belirsiz", WORK_AUTHORIZATION_QUESTION: "Çalışma izni sorusu", LICENCE_REQUIRED: "Lisans veya belge şartı", SENIORITY_UNCLEAR: "Kıdem belirsiz", POSSIBLE_DUPLICATE: "Mükerrer olabilir",
   NO_SPONSORSHIP_STATED: "Sponsorluk verilmiyor", OTHER_DISCIPLINE: "Başka uzmanlık alanı",
   // platforms
