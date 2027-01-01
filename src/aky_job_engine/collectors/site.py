@@ -189,17 +189,6 @@ def place_of(node: dict[str, Any], page: str, url: str) -> str:
     return "Istanbul" if HOME.search(unquote(urlsplit(url).path)) and "stanbul" in unquote(url).lower() else ""
 
 
-def hints(page: str) -> set[str]:
-    """Names of the page's own location markers, for the survey: attribute names only, never their content."""
-    names = re.findall(r"(?:itemprop|class|data-careersite-propertyid)=[\"']([^\"']{1,60})[\"']", page)
-    return {
-        w
-        for n in names
-        for w in n.split()
-        if re.fullmatch(r"[\w-]{3,30}", w) and re.search(r"(?i)loc|geo|city|address|country", w)
-    }
-
-
 def _marked(page: str) -> dict[str, Any] | None:
     """Microdata, as SuccessFactors career sites write it. Without a title and a text it is not a posting."""
     if "itemprop" not in page and "jobdescription" not in page:
@@ -272,7 +261,6 @@ def run(src: dict[str, Any], client: httpx.Client | None = None) -> Batch:
             where = place_of(node, page.text, url)
             if not where:
                 batch.placeless += 1
-                batch.hints |= hints(page.text)
             batch.postings.append(
                 Posting(
                     src["id"],

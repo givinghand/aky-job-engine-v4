@@ -31,7 +31,6 @@ class Batch:
     unparsed: int = 0  # of those, without readable posting data
     waiting: int = 0  # fitting pages left for the next run
     placeless: int = 0  # read, but the page names no place
-    hints: set[str] = field(default_factory=set)
     error: str = ""  # a refusal or a parsing failure that did not stop the whole source
 
 
