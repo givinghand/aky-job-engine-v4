@@ -11,6 +11,7 @@ from . import (
     smartrecruiters,
     teamtailor,
     workable,
+    workday,
 )
 from .base import Collector
 
@@ -26,5 +27,6 @@ COLLECTORS: dict[str, Collector] = {
     "personio": personio.run,
     "workable": workable.run,
     "teamtailor": teamtailor.run,
+    "workday": workday.run,
     "site": site.run,
 }
