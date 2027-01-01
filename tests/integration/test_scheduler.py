@@ -172,3 +172,27 @@ def test_a_repaired_token_gets_the_refused_slot_another_try(sched):
 def test_no_secret_and_no_live_run_in_the_scheduler_sql():
     text = (ROOT / "supabase/migrations/0009_scheduler.sql").read_text(encoding="utf-8")
     assert not re.search(r"github_pat_|ghp_", text) and "'dry_run', 'true'" in text
+
+
+def test_a_requested_run_starts_without_a_slot_and_blocks_nothing(sched):
+    """0025 wrote a made-up slot: the run failed with NOT_A_SLOT and held back every other dispatch."""
+    sched.execute("select request_run('outreach')")
+    sched.commit()
+    (c,) = calls(sched)
+    assert c["url"].endswith("/actions/workflows/outreach.yml/dispatches")
+    assert c["body"] == {"ref": "main", "inputs": {"dry_run": "false"}}
+    assert db.scalar(sched, "select count(*) from schedule_slots") == 0
+    assert tick(sched)["dispatched"] == 1
+
+
+def test_the_rows_of_the_fault_are_removed_and_real_slots_stay(sched):
+    sched.execute("""insert into schedule_slots (workflow, slot, origin, state) values
+        ('outreach', date_trunc('minute', now()) + interval '1 second' * 0, 'SUPABASE', 'DISPATCHED'),
+        ('outreach', latest_slot('outreach'), 'SUPABASE', 'FAILED')""")
+    sql = (ROOT / "supabase/migrations/0027_request_run_without_slot.sql").read_text(encoding="utf-8")
+    sched.execute("update schema_migrations set applied_at = now() - interval '30 days' where version like '0025%'")
+    sched.execute(sql)
+    sched.commit()
+    left = sched.execute("select state from schedule_slots").fetchall()
+    assert [r["state"] for r in left] == ["FAILED"]
+    assert len(calls(sched)) == 2
