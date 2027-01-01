@@ -1,5 +1,7 @@
 // The engine's codes in Turkish. A code without an entry is shown as it is, so nothing is hidden by an old release of the panel.
 const TEXT = {
+  // discovery channels
+  COMPANY: "Motor A: şirket siteleri", PLATFORM_AGENT: "Motor B: platform ajanı", OTHER: "Tamamlayıcı: e-posta, toplayıcı, elle", IMPORTED: "Kaynak teslim edildi, henüz okunmadı",
   // postings
   DISCOVERED: "Bulundu", NORMALIZED: "Puan bekliyor", SCORED: "Puanlandı", FILTERED_OUT: "Elendi", REVIEW_REQUIRED: "İnceleme bekliyor", SHORTLISTED: "Uygun", CLOSED: "Kapandı", DUPLICATE: "Mükerrer",
   // applications

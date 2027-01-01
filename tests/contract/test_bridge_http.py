@@ -18,8 +18,9 @@ import pytest
 import yaml
 
 from aky_job_engine import database as db
-from aky_job_engine.pipelines import bridge_test, classify, submit, tailor
+from aky_job_engine.pipelines import bridge_test, classify, intake, submit, tailor
 from aky_job_engine.settings import ROOT
+from operators.core import platform
 from operators.core.batch import BatchOperator
 from operators.core.bridge_client import OperatorBridgeClient
 from operators.core.config import OperatorConfig
@@ -152,6 +153,10 @@ def test_every_path_of_the_contract_exists():
         "/v3/status",
         "/v3/batches",
         "/v3/batches/{id}/pause",
+        "/v3/intake/batch",
+        "/v3/documents/request",
+        "/v3/documents/{id}",
+        "/v3/flow",
     } | {
         f"/v3/jobs/{{id}}/{x}"
         for x in ("claim", "heartbeat", "jd", "pack", "result", "release", "submitting", "handoff")
@@ -249,3 +254,39 @@ def test_the_standard_start_over_http_with_an_end_in_the_middle(server, conn, al
     assert db.scalar(conn, "select count(*) from applications where channel_reason = 'GATE_CAPTCHA'") == 1
     batch = call("POST", "/v3/batches", {"mode": "DRY_RUN", "schema_version": "3.0", "operator_id": "pc", "max_jobs": 3}, "key-batch-9")[1]  # fmt: skip
     fits("Batch", batch)
+
+
+def test_motor_b_from_intake_to_delivery(server, conn, settings, allow_loopback_httpx):
+    call, _, _ = server
+    out = bridge_test.run_chain(conn, call.url, settings, loopback=True)
+    assert set(out["checks"].values()) == {"PASS"}, out["checks"]
+    assert out["states"] == ["JD_READY", "SCORED", "CV_REQUESTED", "MANUAL_HANDOFF"]
+    assert out["real_applications"] == 0
+    assert db.scalar(conn, "select status from job_postings where title = 'Project Controls Manager' order by id desc limit 1") == "CLOSED"  # fmt: skip
+    assert db.scalar(conn, "select count(*) from manual_actions m join job_postings j on j.id = m.job_id where j.status = 'CLOSED' and m.resolved_at is null") == 0  # fmt: skip
+
+
+def test_the_operator_command_runs_motor_b_over_http(server, conn, settings, tmp_path, allow_loopback_httpx):
+    call, _, token = server
+    folder = tmp_path / "postings"
+    folder.mkdir()
+    (folder / "one.json").write_text(json.dumps({
+        "source": "other", "external_id": "x1", "employer": "Delivery Demo", "title": "Project Controls Manager",
+        "location": "Istanbul, Türkiye", "url": "https://example.com/jobs/x1", "full_text": bridge_test.CHAIN_TEXT,
+        "requirements": "P6", "language": "en", "assessment": "fits", "application_channel": "MANUAL"}))  # fmt: skip
+    config = OperatorConfig(call.url, token, operator_id="pc", allow_insecure_loopback=True)
+
+    def engine(_seconds):  # the hosted run that the intake asks for
+        intake.drain(conn)
+        classify.run(conn)
+        tailor.run(conn, settings)
+        submit.hand_out(conn, settings)
+        conn.commit()
+
+    with OperatorBridgeClient(config) as bridge:
+        assert platform.intake(bridge, folder)["accepted"] == 1
+        out = platform.collect(bridge, tmp_path / "packages", 1, sleep=engine)
+    (package,) = out["delivery"]["packages"]
+    assert package["files"] == 4 and out["pending"] == 0 and out["manual_handoff"] == [package["job_id"]]
+    (manifest,) = (tmp_path / "packages").rglob("manifest.json")
+    assert json.loads(manifest.read_text())["job_id"] == package["job_id"]

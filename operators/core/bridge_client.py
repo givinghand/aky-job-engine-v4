@@ -369,6 +369,30 @@ class OperatorBridgeClient:
             body["requisition_id"] = requisition_id
         return self._request("POST", "/v3/intake", json_body=body, idempotency_key=idempotency_key)
 
+    # --- Motor B: many postings in, documents out ---
+
+    def intake_batch(self, items: list[dict[str, Any]], idempotency_key: str | None = None) -> dict[str, Any]:
+        """POST /v3/intake/batch — up to 20 full postings; one bad record does not stop the rest."""
+        body = {"mode": self.config.mode.value, "schema_version": self.config.schema_version, "items": items}
+        return self._request("POST", "/v3/intake/batch", json_body=body, idempotency_key=idempotency_key)
+
+    def request_documents(self, job_ids: list[int]) -> dict[str, Any]:
+        """POST /v3/documents/request — asks the V18 engine for the packages of up to 50 jobs."""
+        return self._write("/v3/documents/request", job_ids=job_ids)
+
+    def flow(self) -> list[dict[str, Any]]:
+        """GET /v3/flow — where each posting this operator handed in stands."""
+        return list(self._request("GET", "/v3/flow", params={"mode": self.config.mode.value})["items"])
+
+    def documents(self, job_id: int) -> tuple[dict[str, Any], tuple[PackFile, ...]]:
+        """GET /v3/documents/{id} — signed five-minute links and hashes; no lease, nothing is applied for."""
+        data = self._request("GET", f"/v3/documents/{job_id}", params={"mode": self.config.mode.value})
+        files = tuple(
+            PackFile(kind=str(f["kind"]), name=str(f["name"]), sha256=str(f["sha256"]), url=str(f["url"]))
+            for f in data.get("files", [])
+        )
+        return data, files
+
     # --- Batches: work that outlives the machine ---
 
     def _write(self, path: str, **fields: Any) -> dict[str, Any]:
