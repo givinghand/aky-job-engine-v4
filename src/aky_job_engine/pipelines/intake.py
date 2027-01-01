@@ -111,6 +111,8 @@ _QUERY_ID = re.compile(r"[?&](gh_jid|jobid|job_id|jid|vacancyid|positionid|jl|jo
 def _imported(p: Posting, details: dict[str, Any]) -> None:
     """What the panel's JSON import knows beyond the agent's record."""
     p.workplace_type = details.get("work_model")
+    if details.get("apply_url"):
+        p.apply_url = safe_link(details["apply_url"])
     try:
         p.published_at = datetime.fromisoformat(details["published_at"])
     except (KeyError, TypeError, ValueError):

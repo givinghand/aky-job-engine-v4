@@ -6,6 +6,7 @@ export const CONTRACT_VERSION = "v4-assistant-1";
 export const ENDPOINTS = {
   jobs: () => "/v4/assistant/jobs",
   intake: () => "/v4/assistant/intake",
+  match: () => "/v4/assistant/match",
   job: (id) => `/v4/assistant/jobs/${encodeURIComponent(id)}`,
   prepare: (id) => `/v4/assistant/jobs/${encodeURIComponent(id)}/prepare`,
   documents: (id) => `/v4/assistant/jobs/${encodeURIComponent(id)}/documents`,

@@ -107,10 +107,12 @@ def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
 
     def read_mail(_: int) -> dict[str, Any]:
         from .adapters.gmail import Gmail, configured, mailer
-        from .pipelines import inbox, manual
+        from .pipelines import daily, inbox, manual
 
         if not s.dry_run and not configured():
             return {"skipped": "GMAIL_NOT_CONFIGURED"}
+        # The owner's daily intake is read in every mode: it only reads the account's own sent mail.
+        intake_mail = daily.read(conn, Gmail()) if configured() else None
         alerts = inbox.read_alerts(conn, Gmail()) if s.dry_run and configured() else {}
         out: dict[str, Any] = inbox.run(conn, s, mailer(s)) | alerts
         # Mail sent after an assisted application is real even while other steps simulate: its answers are read too.
@@ -118,6 +120,8 @@ def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
             real = replace(s, dry_run=False)
             out["assisted"] = inbox.run(conn, real, mailer(real))
             out["assisted_todoist"] = manual.sync(conn, real)
+        if intake_mail is not None:
+            out["daily_intake"] = intake_mail
         return out
 
     def write_mail(_: int) -> dict[str, Any]:
@@ -178,6 +182,15 @@ def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any
         "cv_built"
     ):  # company research and drafts follow at once
         conn.execute("select request_run('outreach')")
+        conn.commit()
+    # A run builds a limited number of CVs; while more wait, one more run is asked for.
+    if (
+        out["cv"].get("cv_built")
+        and conn.execute(
+            "select 1 from work_queue where work_type = 'tailor' and state = 'PENDING' and run_after <= now() limit 1"
+        ).fetchone()
+    ):
+        conn.execute("select request_run('process')")
         conn.commit()
     out["hand_out"] = submit.hand_out(conn, s)
     out["api_submission"] = motors.run(conn, s, "api_submission", work["api_submission"])
@@ -261,12 +274,29 @@ def _reconcile(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, A
     return reconcile.run(conn, s, mail, tasks(s) if s.dry_run or s.todoist_token else None)
 
 
+def _gmail_check(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    """Counts only: can the account's own sent mail and its attached files be read."""
+    from .adapters.gmail import Gmail
+
+    return {"own_mail_attachments_readable": Gmail().newest_with_attachment()}
+
+
 def _inbox(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
-    from .pipelines import manual
+    from .adapters.gmail import Gmail, configured
+    from .pipelines import daily, manual
     from .state import motors
 
-    out = {"inbox": motors.run(conn, s, "inbox", _work(conn, s, a)["inbox"])}
-    return motors.raise_failed(out | {"todoist": manual.sync(conn, s)})
+    out: dict[str, Any] = {"inbox": motors.run(conn, s, "inbox", _work(conn, s, a)["inbox"])}
+    # What the daily intake brought is prepared in this same run, without waiting for the next long one.
+    if conn.execute("select 1 from intake_inbox where processed_at is null limit 1").fetchone():
+        out["preparation"] = _process(conn, s, a)
+        if os.environ.get("AKY_ASSISTED") == "true":
+            out["drafts"] = _outreach(conn, s, a)
+    else:
+        out["todoist"] = manual.sync(conn, s)
+    if configured():
+        out["daily_notice"] = daily.notify(conn, s, Gmail())
+    return motors.raise_failed(out)
 
 
 def _live_readiness(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -692,6 +722,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("process", _process, track=True)
     cmd("outreach", _outreach, track=True)
     cmd("inbox", _inbox, track=True)
+    cmd("gmail-check", _gmail_check)
     cmd("reconcile", _reconcile, track=True)
     cmd("watchdog", _watchdog, track=True)
     cmd("report", _report)

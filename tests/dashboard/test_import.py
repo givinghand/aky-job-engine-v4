@@ -147,11 +147,11 @@ def test_file_and_paste_in_the_panel(project, panel, tab, tmp_path):  # noqa: F8
     page.get_by_label("JSON dosyası").set_input_files(str(file))
     page.get_by_role("button", name="İçe aktar", exact=True).click()
     page.get_by_text("Aktarım sonucu").wait_for()
-    assert page.locator(".tiles .tile b").all_inner_texts() == ["30", "30", "0", "0", "0", "0", "30"]
+    assert page.locator(".tiles .tile b").all_inner_texts() == ["30", "30", "0", "0", "0", "0", "0", "30"]
     page.get_by_label("veya JSON metnini yapıştır").fill("```json\n" + json.dumps(many[:2]) + "\n```")
     page.get_by_role("button", name="İçe aktar", exact=True).click()
     page.get_by_text("Kuyruğa yeni iş eklenmedi.").wait_for()
-    assert page.locator(".tiles .tile b").all_inner_texts() == ["2", "0", "2", "0", "0", "0", "0"]
+    assert page.locator(".tiles .tile b").all_inner_texts() == ["2", "0", "2", "0", "0", "0", "0", "0"]
     page.get_by_label("veya JSON metnini yapıştır").fill("{broken")
     page.get_by_role("button", name="İçe aktar", exact=True).click()
     page.get_by_text("Metin geçerli bir JSON değil.").wait_for()

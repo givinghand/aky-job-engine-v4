@@ -1,5 +1,10 @@
 # Değişiklikler
 
+## Daily intake (migration 0028)
+
+- Gemini batches (`aky.discovery.v1`) are read from the owner's own sent mail or uploaded on the panel, and prepared in the same run.
+- The Başvurular page is the list of the day with CSV export; one daily notice to the owner; the extension matches a posting by its link only.
+
 ## Requested runs start again (migration 0027)
 
 - A run asked for after new CVs, an extension request, an import, an application result or an approval failed with `NOT_A_SLOT`. It now starts without a slot.

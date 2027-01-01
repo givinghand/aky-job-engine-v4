@@ -237,6 +237,13 @@ export async function listJobs(query = "") {
   }
 }
 
+// The posting of this very address, or none. A guess would put another posting's CV on the form.
+export async function matchJob(url) {
+  const cfg = await getConfig();
+  if (cfg.mockMode) return MOCK_FIXTURES.jobs.find((j) => j.url === url || j.apply_url === url)?.job_id ?? null;
+  return (await assistantRpc("GET", ENDPOINTS.match(), { url })).job_id ?? null;
+}
+
 export async function intakeJob(payload) {
   const cfg = await getConfig();
   const reqBody = {

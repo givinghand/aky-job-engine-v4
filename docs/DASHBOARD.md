@@ -11,6 +11,12 @@ Telefon ve bilgisayar için tek sayfa: <https://givinghand.github.io/aky-job-eng
 | Motorlar | On motorun istenen ve gerçek durumu, son koşu, sınır, sıradaki çalışma, Antigravity komutu |
 | CV'ler | Paketler, saklama süreleri, depolama, temizleme koşuları, 2 dakikalık belge bağlantısı |
 
+## Günlük liste ve Gemini aktarımı
+
+Başvurular sayfası günün hazır ilan tablosudur (`public.aky_daily`, 0028): puan, şirket, pozisyon, ilan tarihi, maaş beklentisi, gerekçe, bağlantılar, tıklama anında imzalanan CV ve ön yazı, taslak durumu, başvuru durumu, CSV indirme.
+
+Gemini aktarımı: sahibin **kendi hesabından gönderdiği**, konusunda `[AKY-DISCOVERY-V1]` geçen e-posta (`AKY_DISCOVERY_YYYY-MM-DD.json` eki veya JSON gövdesi, şema `aky.discovery.v1`). Yalnız Gönderilmiş klasörü okunur. Yalnız LinkedIn ve Kariyer.net bağlantılı kayıtlar alınır. Aynı JSON panelden de yüklenebilir veya yapıştırılabilir. Inbox koşuları 06:41, 07:41, 09:41, 10:41, 11:41, 14:41 ve 19:41 (İstanbul) saatlerindedir; yeni kayıt gelince hazırlık aynı koşuda yapılır. 11:00'den sonra, hazır ilan varsa sahibin kendi adresine günde bir bağlantı e-postası gider; sayfadan kapatılabilir.
+
 ## İşlem merkezi (Müdahale sayfası)
 
 | Adım | Ne yapar |

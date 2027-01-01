@@ -6,7 +6,7 @@ const CALL_CHARS = 800_000;
 const MAX_CHARS = 5_000_000;
 const MAX_JOBS = 1000;
 const SHOWN = [["total", "Dosyadaki ilan"], ["new", "Yeni eklenen"], ["duplicate", "Mükerrer"], ["updated", "Güncellenen"],
-  ["needs_text", "Açıklaması eksik"], ["invalid", "Geçersiz"], ["queued", "Hazırlık kuyruğuna alınan"]];
+  ["needs_text", "Açıklaması eksik"], ["invalid", "Geçersiz"], ["expired", "Süresi geçmiş"], ["queued", "Hazırlık kuyruğuna alınan"]];
 const WHY = { NOT_AN_OBJECT: "ilan kaydı değil", BAD_TITLE: "unvan yok veya geçersiz", BAD_EMPLOYER: "şirket yok veya geçersiz", BAD_URL: "geçerli ilan bağlantısı yok", TEXT_TOO_LONG: "ilan metni çok uzun" };
 
 // A plain list, or an object with `jobs` and optionally `metadata`. A code fence around the JSON is ignored.
@@ -18,8 +18,11 @@ export function parse(text) {
   const jobs = Array.isArray(data) ? data : data?.jobs;
   if (!Array.isArray(jobs) || !jobs.length) throw new Error("İlan listesi bulunamadı: bir dizi veya \"jobs\" alanı olmalı.");
   if (jobs.length > MAX_JOBS) throw new Error(`Bir seferde en çok ${MAX_JOBS} ilan aktarılabilir.`);
+  if (data.schema_version && data.schema_version !== "aky.discovery.v1") throw new Error("Bu dosya sürümü desteklenmiyor (aky.discovery.v1 bekleniyor).");
   const meta = data.metadata ?? {};
-  return { jobs, channel: String(meta.channel ?? meta.platform ?? meta.source ?? "").slice(0, 40) };
+  const batch = data.batch_id ? { batch_id: String(data.batch_id), schema_version: data.schema_version, source_agent: data.source_agent,
+    scanned_at: data.scanned_at, window_hours: data.window_hours, via: "panel" } : null;
+  return { jobs, batch, channel: String(meta.channel ?? meta.platform ?? meta.source ?? "").slice(0, 40) };
 }
 
 function parts(jobs) {
@@ -34,7 +37,7 @@ function parts(jobs) {
   return out;
 }
 
-async function send(api, { jobs, channel }, progress) {
+async function send(api, { jobs, channel, batch }, progress) {
   const sum = Object.fromEntries(SHOWN.map(([k]) => [k, 0]));
   sum.errors = [];
   let offset = 0;
@@ -43,12 +46,12 @@ async function send(api, { jobs, channel }, progress) {
     progress(`Aktarılıyor: ${num(offset)} / ${num(jobs.length)}`);
     let r;
     try {
-      r = await api.act("import_discovery_json", { items, channel, offset, run: i === all.length - 1, confirm: true }, crypto.randomUUID());
+      r = await api.act("import_discovery_json", { items, channel, offset, batch, run: i === all.length - 1, confirm: true }, crypto.randomUUID());
     } catch (e) {
       e.done = offset;
       throw e;
     }
-    for (const [k] of SHOWN) sum[k] += r[k];
+    for (const [k] of SHOWN) sum[k] += r[k] ?? 0;
     sum.errors.push(...r.errors);
     sum.run = r.run;
     offset += items.length;

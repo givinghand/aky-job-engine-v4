@@ -20,6 +20,7 @@ from ..state.idempotency import DefiniteFailure
 
 IMAP_HOST, SMTP_HOST = "imap.gmail.com", "smtp.gmail.com"
 MAX_ATTACHMENTS = 20_000_000
+MAX_SUBMISSION = 12_000_000  # a mail with a 5 MB file, encoded, and its text
 KEY_HEADER = "X-Engine-Key"
 
 
@@ -36,6 +37,15 @@ class Incoming:
     text: str
     auto: bool = False
     links: list[tuple[str, str]] = field(default_factory=list)  # (address, visible text)
+
+
+@dataclass
+class Submission:
+    message_id: str
+    subject: str
+    text: str
+    files: list[tuple[str, bytes]]
+    too_large: bool = False
 
 
 File = tuple[str, bytes, str]  # name, content, media type
@@ -213,6 +223,35 @@ class Gmail:
 
     def incoming(self, days: int = 3) -> list[Incoming]:
         return self._read("INBOX", f"newer_than:{days}d")
+
+    def own(self, tag: str, days: int = 3, skip: Callable[[str], bool] = lambda _: False) -> list[Submission]:
+        """Mail the account itself sent, with this tag in its subject. Only the Sent folder is searched: a message
+        that merely claims the owner's address never lands there. Nothing is changed or marked."""
+        out = []
+        for uid in self._search("\\Sent", "X-GM-RAW", _quoted(f"subject:{tag} newer_than:{days}d"))[-20:]:
+            info = self._fetch(uid, "(X-GM-MSGID RFC822.SIZE)")[0]
+            message_id = _attr(info, "X-GM-MSGID")
+            if skip(message_id):
+                continue
+            if int(_attr(info, "RFC822.SIZE")) > MAX_SUBMISSION:
+                out.append(Submission(message_id, "", "", [], too_large=True))
+                continue
+            m = email.message_from_bytes(self._fetch(uid, "(BODY.PEEK[])")[1], policy=email.policy.default)
+            if parseaddr(str(m["From"] or ""))[1].lower() != self.address.lower():
+                continue
+            files = [
+                (str(p.get_filename()), bytes(p.get_payload(decode=True) or b"")) for p in m.walk() if p.get_filename()
+            ]
+            out.append(Submission(message_id, str(m["Subject"] or ""), _body(m), files))
+        return out
+
+    def newest_with_attachment(self) -> int:
+        """Proof that own mail and its attached files can be read: how many files the newest such mail has, 0 if none."""
+        found = self._search("\\Sent", "X-GM-RAW", _quoted("has:attachment newer_than:60d"))
+        if not found:
+            return 0
+        m = email.message_from_bytes(self._fetch(found[-1], "(BODY.PEEK[])")[1], policy=email.policy.default)
+        return sum(bool(p.get_filename() and p.get_payload(decode=True)) for p in m.walk())
 
     def _read(self, folder: str, query: str) -> list[Incoming]:
         out = []
