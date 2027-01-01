@@ -121,7 +121,7 @@ def test_one_notice_a_day_from_eleven(conn, world, monkeypatch):  # noqa: F811
     monkeypatch.delenv("DRY_RUN", raising=False)
     s = Settings(database_url=world[0].url)
     early, noon = datetime(2027, 1, 3, 9, tzinfo=daily.ISTANBUL), datetime(2027, 1, 3, 11, 45, tzinfo=daily.ISTANBUL)
-    assert daily.ready_count(conn) > 0
+    assert daily.ready_count(conn) == daily.summary(conn)["ready"] > 0
     box = Box()
     assert daily.notify(conn, s, box, early) == "TOO_EARLY"
     assert daily.notify(conn, s, Box(fail=DefiniteFailure("GMAIL_NETWORK")), noon) == "FAILED"

@@ -294,6 +294,7 @@ def _inbox(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
             out["drafts"] = _outreach(conn, s, a)
     else:
         out["todoist"] = manual.sync(conn, s)
+    out["daily_list"] = daily.summary(conn)
     if configured():
         out["daily_notice"] = daily.notify(conn, s, Gmail())
     return motors.raise_failed(out)

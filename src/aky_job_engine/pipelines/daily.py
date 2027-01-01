@@ -141,6 +141,20 @@ def ready_count(conn: Conn) -> int:
     )
 
 
+def summary(conn: Conn) -> dict[str, int]:
+    """Counts only, for the run's public log: the list of the day as the panel shows it."""
+    return dict(
+        one(
+            conn,
+            """select count(*) filter (where application_status = 'NOT_APPLIED') as open,
+               count(*) filter (where application_status = 'NOT_APPLIED' and documents_ready) as ready,
+               count(*) filter (where application_status = 'NOT_APPLIED' and not documents_ready) as preparing,
+               count(*) filter (where application_status = 'NOT_APPLIED' and documents_ready and drafts_ready) as with_draft
+               from assisted_jobs()""",
+        )
+    )
+
+
 def notify(conn: Conn, s: Settings, mail: Gmail, now: datetime | None = None) -> str:
     """From 11:00 Istanbul on, one mail a day to the owner's own address: how many are ready, and the link."""
     now = now or datetime.now(ISTANBUL)
