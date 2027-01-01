@@ -28,16 +28,60 @@ class EmailPortal:
     def __init__(self, app: dict[str, Any], to: str, key: str, mail: Mail, store: Storage) -> None:
         self.app, self.to, self.key, self.mail, self.store = app, to, key, mail, store
 
-    def submit(self, application_id: int, files: dict[str, str]) -> str:
+    def compose_message(self, files: dict[str, str]) -> dict[str, Any]:
+        """Build the tailored email payload and verify V18 attachments without sending anything."""
+        import hashlib
+
         app, title = self.app, compose.target_title(self.app["title"])
         family = app["role_family"] or "PROJECT_CONTROLS_PMO"
         lines = compose.letter(app["company"], title, family, extract(app["title"], app["description"] or ""))
-        attached = tuple(
-            (files[k].rsplit("/", 1)[-1], self.store.get(files[k]), "application/pdf")
-            for k in ("cv_pdf", "cover_letter_pdf")
-        )
+        attached: list[tuple[str, bytes, str]] = []
+        attachments_meta: list[dict[str, Any]] = []
+        for kind in ("cv_pdf", "cover_letter_pdf"):
+            raw = self.store.get(files[kind])
+            name = files[kind].rsplit("/", 1)[-1]
+            attached.append((name, raw, "application/pdf"))
+            attachments_meta.append(
+                {
+                    "kind": kind,
+                    "filename": name,
+                    "size_bytes": len(raw),
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                }
+            )
         subject = " ".join(data("writing")["mail"]["subject_en"].format(title=title).split())
-        return self.mail.send(self.to, subject, "\n\n".join(x.text for x in lines), self.key, files=attached)
+        body = "\n\n".join(x.text for x in lines)
+        return {
+            "subject": subject,
+            "body": body,
+            "attached": tuple(attached),
+            "attachments": attachments_meta,
+            "company": app["company"],
+            "title": title,
+        }
+
+    def preview(self, application_id: int, files: dict[str, str]) -> dict[str, Any]:
+        """DRY_RUN preview of an official job-application email. Never sends any real email."""
+        msg = self.compose_message(files)
+        local_part, _, domain = self.to.partition("@")
+        masked = f"{local_part[:2]}***@{domain}" if domain else "***"
+        return {
+            "mode": "DRY_RUN_PREVIEW",
+            "application_id": application_id,
+            "idempotency_key": self.key,
+            "recipient_domain": domain.lower(),
+            "recipient_masked": masked,
+            "company": msg["company"],
+            "title": msg["title"],
+            "subject": msg["subject"],
+            "body_length": len(msg["body"]),
+            "attachments": msg["attachments"],
+            "real_email_sent": False,
+        }
+
+    def submit(self, application_id: int, files: dict[str, str]) -> str:
+        msg = self.compose_message(files)
+        return self.mail.send(self.to, msg["subject"], msg["body"], self.key, files=msg["attached"])
 
 
 def route(app: dict[str, Any]) -> str:

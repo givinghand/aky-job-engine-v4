@@ -23,21 +23,49 @@ from ..pipelines.career_source import links
 from .base import when
 from .web import Web, public
 
-MAX_SITEMAPS = 8
+MAX_SITEMAPS = 12
 MAX_DETAILS = 25
 JOB_PATH = re.compile(
     r"/(jobs?|vacanc\w*|vacature\w*|stellen\w*|positions?|openings?|job-openings?|careerdetail|is-ilan\w*|requisitions?|jobdetail\w*|offres?|offers?)/[^/?]"
     r"|/(careers?|karriere|kariyer|join-us|lavora-con-noi|empleo)/(?:[^/?]+/)*[^/?]*[^/?-]+-[^/?-]+-[^/?-]+",
     re.I,
 )
+_NON_JOB_PATH = re.compile(
+    r"/(?:unsolicited-application|initiativbewerbung|vacancysearchresultpage|jobs-at-[^/]+|careers-at-[^/]+|about-us/career(?:/jobs)?|job-openings/detail)/?$",
+    re.I,
+)
+_SITEMAP_PRIORITY = re.compile(r"(career|karriere|kariyer|job|vacanc|stelle|en[-_/]|tr[-_/]|de[-_/]|global)", re.I)
+_SITEMAP_LOW_PRIORITY = re.compile(
+    r"(blog|news|press|media|product|event|download|cn[-_/]|zh[-_/]|ja[-_/]|ko[-_/])", re.I
+)
 HOME = re.compile(r"istanbul|turkiye|turkey|t%C3%BCrkiye|türkiye", re.I)
+
+
+def _is_job_detail_url(url: str, start_path: str = "") -> bool:
+    parts = urlsplit(url)
+    path = parts.path.rstrip("/")
+    if not path or path == start_path.rstrip("/"):
+        return False
+    if _NON_JOB_PATH.search(parts.path):
+        return False
+    return bool(JOB_PATH.search(parts.path))
+
+
+def _sitemap_rank(url: str) -> tuple[int, str]:
+    path = urlsplit(url).path.lower()
+    if _SITEMAP_LOW_PRIORITY.search(path):
+        return (2, path)
+    if _SITEMAP_PRIORITY.search(path):
+        return (0, path)
+    return (1, path)
 
 
 def job_urls(web: Web, start: str) -> tuple[list[str], bool, str]:
     """(addresses of job pages on this host, whether every list was read, the last refusal met)."""
     host = urlsplit(start).netloc
+    start_path = urlsplit(start).path
     root = f"https://{host}"
-    queue, named = [], []
+    named = []
     try:
         robots = web.client.get(f"{root}/robots.txt")
         if robots.status_code == 200:
@@ -67,24 +95,39 @@ def job_urls(web: Web, start: str) -> tuple[list[str], bool, str]:
         except (ElementTree.ParseError, ValueError):
             continue
         index = tree.tag.split("}")[-1] == "sitemapindex"
+        children: list[str] = []
         for node in tree.iter():
             if node.tag.split("}")[-1] not in ("loc", "link") or not (node.text or "").strip().startswith("https://"):
                 continue
             target = node.text.strip()  # type: ignore[union-attr]
             if index:
-                queue.append(target)
-            elif urlsplit(target).netloc == host and JOB_PATH.search(urlsplit(target).path):
+                children.append(target)
+            elif urlsplit(target).netloc == host and _is_job_detail_url(target, start_path):
                 found[target] = None
-    # A site without a sitemap may still link its openings from the page itself. Such a list is never complete.
-    if not found:
+        if children:
+            children.sort(key=_sitemap_rank)
+            queue = [c for c in children if c not in seen] + queue
+    # A site without a sitemap, or whose sitemap only lists generic/sparse links, may list its real openings
+    # directly on the careers/jobs start page (e.g. TYPO3/CMS job boards like Fichtner or Lödige).
+    if not found or (len(found) < 10 and not any(wanted(u) for u in found)):
         try:
             page = web.get(start)
         except SourceError as exc:
-            return [], False, str(exc)
-        for target, _ in links(page.text, str(page.url)):
-            if urlsplit(target).netloc == urlsplit(str(page.url)).netloc and JOB_PATH.search(urlsplit(target).path):
-                found[target] = None
-        complete = False
+            if not found:
+                return [], False, str(exc)
+            complete = False
+        else:
+            page_host = urlsplit(str(page.url)).netloc
+            page_path = urlsplit(str(page.url)).path
+            added = 0
+            for target, _ in links(page.text, str(page.url)):
+                clean_target = target.split("?", 1)[0]
+                if urlsplit(clean_target).netloc == page_host and _is_job_detail_url(clean_target, page_path):
+                    if clean_target not in found:
+                        found[clean_target] = None
+                        added += 1
+            if added or not found:
+                complete = False
     return list(found), complete, refusal
 
 
@@ -278,4 +321,6 @@ def run(src: dict[str, Any], client: httpx.Client | None = None) -> Batch:
             )
     if batch.opened and batch.unparsed == batch.opened:
         batch.error = batch.error or "NO_JOBPOSTING_DATA"
+    elif batch.listed and not batch.postings and not batch.present and batch.opened == 0:
+        batch.error = batch.error or ("LISTED_DETAILS_UNREAD" if not batch.complete else "NO_MATCHING_JOB_DETAILS")
     return batch
