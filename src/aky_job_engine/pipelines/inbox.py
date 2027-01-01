@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlsplit
 import httpx
 
 from ..adapters.gmail import Gmail, Incoming, Mail
-from ..collectors.inbox_alerts import extract, postings, unwrap
+from ..collectors.inbox_alerts import _BUTTON, _LEAVE, extract, postings, unwrap
 from ..database import Conn, audit
 from ..settings import Settings
 from . import discover, manual
@@ -249,7 +249,35 @@ def shapes(mail: Gmail, days: int = 30) -> list[str]:
             links[_pattern(url) + mark] += 1
         top = ", ".join(f"{k} x{n}" for k, n in links.most_common(12))
         seen[f"{host} | {found} ilan | {top}"] += 1
-    return [f"{n}x {line}" for line, n in seen.most_common(20)]
+        if "kariyer.net" in m.sender:
+            seen.update(_redirects(m))
+    return [f"{n}x {line}" for line, n in seen.most_common(40)]
+
+
+def _redirects(m: Incoming) -> list[str]:
+    """Where the mail redirect of kariyer.net leads, as a pattern. Links that unsubscribe or change settings are not asked."""
+    out = []
+    with httpx.Client(timeout=20) as web:
+        for url, label in m.links:
+            text = " ".join(label.split())
+            if urlsplit(url).hostname != "link.kariyer.net" or _LEAVE.search(text):
+                continue
+            kind = "empty" if not text else "button" if _BUTTON.fullmatch(text) else prefilter(label.strip().splitlines()[0]) or "fits"
+            hops, target = [], url
+            for _ in range(4):
+                if not text or urlsplit(target).hostname != "link.kariyer.net":
+                    break
+                try:
+                    r = web.get(target, follow_redirects=False)
+                except httpx.HTTPError:
+                    hops.append("no-answer")
+                    break
+                target = r.headers.get("location") or ""
+                hops.append(f"{r.status_code}>{_pattern(target) if target else '-'}")
+                if not target:
+                    break
+            out.append(f"link {kind} {' '.join(hops) or 'not-asked'}")
+    return out[:40]
 
 
 def _alert(conn: Conn, m: Incoming) -> int:
