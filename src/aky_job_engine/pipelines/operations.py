@@ -35,11 +35,19 @@ def apply(conn: Conn, s: Settings) -> Settings:
     os.environ["MAX_APPLICATIONS_PER_DAY"] = str(min(int(v["daily_limit"]), stage))
     for name in ("APPLY_DIGEST_ENABLED", "OWNER_EMAIL_NOTIFICATIONS_ENABLED"):
         os.environ[name] = "true" if v["gmail_notices"] is True else "false"
+    assisted = v.get("assisted") is True
+    os.environ["AKY_ASSISTED"] = "true" if assisted else "false"
+    if assisted:  # the panel shows what really runs; a motor the owner set there keeps the owner's choice
+        conn.execute(
+            """update motors set requested = 'OFF', updated_by = 'assisted-mode', updated_at = now()
+               where name in ('api_submission', 'browser') and updated_by <> 'owner' and requested = 'ON'"""
+        )
+        conn.commit()
     return replace(
         s,
         dry_run=forced or not live,
-        submission_enabled=v["application_submission"] is True,
-        outreach_enabled=v["outreach"] is True,
+        submission_enabled=not assisted and v["application_submission"] is True,
+        outreach_enabled=not assisted and v["outreach"] is True,
         auto_scope=v["auto_approved_scope"] is True,
         cv_delete=v["cv_cleanup_delete"] is True,
         cv_archive_email=v["gmail_notices"] is True,

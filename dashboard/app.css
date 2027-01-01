@@ -194,3 +194,4 @@ button:disabled { opacity: .5; cursor: default; }
 .act .field { width: 100%; }
 .act .error:empty { display: none; }
 .lines.stack li { display: grid; gap: 4px; justify-content: stretch; }
+.draft { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

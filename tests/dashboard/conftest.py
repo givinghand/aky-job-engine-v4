@@ -181,6 +181,11 @@ def handler(p: Project) -> type:
                     return self.answer(200, p.ask("select public.aky_dashboard(p_view => %s, p_args => %s) as r", (body["p_view"], json.dumps(body["p_args"])), claims)[0]["r"])  # fmt: skip
                 except psycopg.errors.InsufficientPrivilege as exc:
                     return self.answer(403, {"code": "42501", "message": exc.diag.message_primary})
+            if url.path == "/rest/v1/rpc/aky_assistant":
+                try:
+                    return self.answer(200, p.ask("select public.aky_assistant(%s, %s, %s) as r", (body["p_method"], body["p_path"], json.dumps(body["p_body"])), claims)[0]["r"])  # fmt: skip
+                except psycopg.errors.InsufficientPrivilege as exc:
+                    return self.answer(403, {"code": "42501", "message": exc.diag.message_primary})
             if url.path == "/rest/v1/rpc/aky_owner":
                 try:
                     return self.answer(200, p.ask("select public.aky_owner(%s, %s, %s) as r", (body["p_action"], json.dumps(body["p_args"]), body["p_request"]), claims)[0]["r"])  # fmt: skip

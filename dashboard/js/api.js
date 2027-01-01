@@ -115,3 +115,10 @@ export async function fileLink(path) {
   const { signedURL } = await withSession("POST", `/storage/v1/object/sign/aky-private/${path}`, { expiresIn: LINK_SECONDS });
   return SUPABASE_URL + "/storage/v1" + signedURL;
 }
+
+// The same door the Chrome extension uses (docs/ASSISTANT_API.md).
+export async function assist(method, path, body = {}) {
+  const out = await withSession("POST", "/rest/v1/rpc/aky_assistant", { p_method: method, p_path: path, p_body: body });
+  if (out.status >= 300) throw new ApiError(out.body?.error ?? `HTTP_${out.status}`, out.status);
+  return out.body;
+}

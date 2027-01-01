@@ -7,6 +7,7 @@ import sys
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -77,6 +78,7 @@ def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     """What each motor does in one run. The browser motor works in Antigravity and asks the bridge, so it is not here."""
     from .adapters.storage import storage
     from .pipelines import (
+        assisted,
         classify,
         cleanup,
         discover,
@@ -105,16 +107,24 @@ def _work(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
 
     def read_mail(_: int) -> dict[str, Any]:
         from .adapters.gmail import Gmail, configured, mailer
-        from .pipelines import inbox
+        from .pipelines import inbox, manual
 
         if not s.dry_run and not configured():
             return {"skipped": "GMAIL_NOT_CONFIGURED"}
         alerts = inbox.read_alerts(conn, Gmail()) if s.dry_run and configured() else {}
-        return inbox.run(conn, s, mailer(s)) | alerts
+        out: dict[str, Any] = inbox.run(conn, s, mailer(s)) | alerts
+        # Mail sent after an assisted application is real even while other steps simulate: its answers are read too.
+        if s.dry_run and configured() and os.environ.get("AKY_ASSISTED") == "true" and assisted.has_real_mail(conn):
+            real = replace(s, dry_run=False)
+            out["assisted"] = inbox.run(conn, real, mailer(real))
+            out["assisted_todoist"] = manual.sync(conn, real)
+        return out
 
     def write_mail(_: int) -> dict[str, Any]:
         from .adapters.gmail import configured, mailer
 
+        if os.environ.get("AKY_ASSISTED") == "true":  # only the drafts and the mail after a confirmed application
+            return {"prepare": assisted.prepare(conn, s), "send": assisted.send(conn, s, store=storage(s))}
         if not s.dry_run and not configured():
             return {"skipped": "GMAIL_NOT_CONFIGURED"}
         return {
@@ -164,6 +174,9 @@ def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any
     for m in ("scoring", "cv"):
         out[m] = motors.run(conn, s, m, work[m])
     out["cv_recovery"] = packs.recover(conn, s, storage(s))
+    if os.environ.get("AKY_ASSISTED") == "true" and out["cv"].get("cv_built"):  # company research and drafts follow at once
+        conn.execute("select request_run('outreach')")
+        conn.commit()
     out["hand_out"] = submit.hand_out(conn, s)
     out["api_submission"] = motors.run(conn, s, "api_submission", work["api_submission"])
     if mail is not None:

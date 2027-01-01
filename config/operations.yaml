@@ -7,6 +7,7 @@ mode: LIVE
 application_submission: true
 auto_approved_scope: true
 outreach: false
+assisted: true           # the owner applies with the extension: no unattended submission, no mail before a confirmed application
 daily_limit: 10          # upper bound only: the pilot stage allows 1, then 3, then 10 (aky.pilot_stage)
 search_areas: [ISTANBUL, TR, EU, UK, ME]
 gmail_notices: false     # digest, CV archive mail and other mail to the owner

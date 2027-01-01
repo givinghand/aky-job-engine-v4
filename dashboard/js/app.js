@@ -9,9 +9,10 @@ import cvs from "./views/cvs.js";
 import inbox from "./views/inbox.js";
 import operations from "./views/operations.js";
 import settings from "./views/settings.js";
+import queue from "./views/queue.js";
 
 // A new page of the panel is one entry here: {path, title, icon, load, render}, and `live` if it renews itself. Pages with an icon stand in the menu.
-const PAGES = [overview, jobs, inbox, operations, companies, motors, cvs, settings, job, company];
+const PAGES = [overview, queue, jobs, inbox, operations, companies, motors, cvs, settings, job, company];
 const REFRESH_MS = 5 * 60_000;
 const app = document.getElementById("app");
 const seen = new Map(); // last answer of every page, in memory only

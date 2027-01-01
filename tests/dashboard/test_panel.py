@@ -6,7 +6,7 @@ import re
 import pytest
 from conftest import EMAIL, EVIL, PASSWORD
 
-PAGES = ["", "ilanlar", "mudahale", "sirketler", "motorlar", "cv"]
+PAGES = ["", "basvuru", "ilanlar", "mudahale", "sirketler", "motorlar", "cv"]
 PHONE, DESKTOP = {"width": 390, "height": 844}, {"width": 1280, "height": 900}
 
 
