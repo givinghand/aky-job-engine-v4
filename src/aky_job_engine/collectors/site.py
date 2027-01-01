@@ -10,6 +10,7 @@ import html
 import json
 import re
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -24,7 +25,11 @@ from .web import Web, public
 
 MAX_SITEMAPS = 8
 MAX_DETAILS = 25
-JOB_PATH = re.compile(r"/(jobs?|vacanc\w*|vacature\w*|stellen\w*|positions?|openings?|is-ilan\w*|requisitions?|jobdetail\w*)/[^/?]", re.I)  # fmt: skip
+JOB_PATH = re.compile(
+    r"/(jobs?|vacanc\w*|vacature\w*|stellen\w*|positions?|openings?|is-ilan\w*|requisitions?|jobdetail\w*|offres?|offers?)/[^/?]"
+    r"|/(careers?|karriere|kariyer|join-us|lavora-con-noi|empleo)/(?:[^/?]+/)*[^/?]*[^/?-]+-[^/?-]+-[^/?-]+",
+    re.I,
+)
 HOME = re.compile(r"istanbul|turkiye|turkey|t%C3%BCrkiye|türkiye", re.I)
 
 
@@ -121,23 +126,64 @@ def _place(node: dict[str, Any]) -> str:
     return " / ".join(p for p in out if p)
 
 
-def _microdata(page: str) -> dict[str, Any] | None:
-    if "schema.org/JobPosting" not in page:
+VOID = {"meta", "br", "img", "input", "link", "hr", "source", "area", "base", "col", "embed", "track", "wbr"}
+
+
+class _Marked(HTMLParser):
+    """The text of every element that names itself: itemprop="…", or SuccessFactors' class="jobdescription"."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.out: dict[str, str] = {}
+        self.open: list[list[Any]] = []  # [name, tag, depth, pieces]
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {k: v or "" for k, v in attrs}
+        name = a.get("itemprop") or ("description" if "jobdescription" in a.get("class", "").split() else "")
+        if name and a.get("content"):
+            self.out.setdefault(name, a["content"])
+        if tag in VOID:
+            return
+        for item in self.open:
+            if item[1] == tag:
+                item[2] += 1
+            if tag in ("br", "p", "li", "div"):
+                item[3].append("\n")
+        if name and not a.get("content"):
+            self.open.append([name, tag, 1, []])
+
+    def handle_endtag(self, tag: str) -> None:
+        for item in list(self.open):
+            if item[1] == tag:
+                item[2] -= 1
+                if not item[2]:
+                    self.open.remove(item)
+                    text = "".join(item[3]).strip()
+                    if text:
+                        self.out.setdefault(item[0], text)
+
+    def handle_data(self, data: str) -> None:
+        for item in self.open:
+            item[3].append(data)
+
+
+def _marked(page: str) -> dict[str, Any] | None:
+    """Microdata, as SuccessFactors career sites write it. Without a title and a text it is not a posting."""
+    if "itemprop" not in page and "jobdescription" not in page:
         return None
-
-    def prop(name: str) -> str:
-        m = re.search(rf"itemprop=[\"']{name}[\"'][^>]*?content=[\"']([^\"']*)", page, re.I)
-        if m:
-            return html.unescape(m[1])
-        m = re.search(rf"<(\w+)[^>]*itemprop=[\"']{name}[\"'][^>]*>(.*?)</\1>", page, re.S | re.I)
-        return m[2] if m else ""
-
-    where = [prop(k) for k in ("addressLocality", "addressRegion", "addressCountry")]
+    reader = _Marked()
+    reader.feed(page)
+    got = reader.out
+    heading = re.search(r"<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)", page, re.I)
+    title = got.get("title") or (html.unescape(heading[1]) if heading and "jobdescription" in page else "")
+    if not title or not got.get("description"):
+        return None
+    where = [got.get(k, "") for k in ("addressLocality", "addressRegion", "addressCountry")]
     return {
-        "title": to_text(prop("title")),
-        "description": prop("description"),
-        "datePosted": prop("datePosted"),
-        "jobLocation": {"address": ", ".join(to_text(x) for x in where if x) or to_text(prop("jobLocation"))},
+        "title": " ".join(title.split()),
+        "description": got["description"],
+        "datePosted": got.get("datePosted", ""),
+        "jobLocation": {"address": ", ".join(x.strip() for x in where if x) or got.get("jobLocation", "")},
     }
 
 
@@ -151,7 +197,7 @@ def job_posting(page: str) -> dict[str, Any] | None:
             kind = node.get("@type")
             if "JobPosting" in (kind if isinstance(kind, list) else [kind]):
                 return node
-    return _microdata(page)
+    return _marked(page)
 
 
 def ident(url: str) -> str:

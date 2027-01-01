@@ -6,6 +6,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 from urllib.parse import urlsplit
 
 from ..collectors import COLLECTORS
@@ -14,6 +15,11 @@ from ..log import error_code, log
 from ..models import Batch, Posting
 from ..settings import config
 from .classify import FULL_TEXT, prefilter
+from .sources import country
+
+SITE_DETAILS = 15  # job pages opened per site and run
+BUDGET_SECONDS = 420  # no new source is started after this; the workflow itself stops at 12 minutes
+STALE_DAYS, ALERT_DAYS = 14, 45
 
 
 def key(text: str) -> str:
@@ -48,7 +54,8 @@ def sync_registry(conn: Conn) -> None:
     reg = config("source_registry")
     # A source taken out of the registry is no longer read and no longer reported as failing.
     conn.execute(
-        "update sources set permitted = false, health = 'DISABLED' where permitted and not (id = any(%s))",
+        """update sources set permitted = false, health = 'DISABLED'
+           where permitted and origin = 'CONFIG' and not (id = any(%s))""",
         ([s["id"] for s in reg["sources"]],),
     )
     for s in reg["sources"]:
@@ -201,7 +208,7 @@ def end_applications(conn: Conn, job_id: int) -> None:
 
 
 def close_missing(conn: Conn, source_id: str, batch: Batch) -> int:
-    ids = [p.external_id for p in batch.postings if p.external_id]
+    ids = [p.external_id for p in batch.postings if p.external_id] + batch.present
     if not batch.complete or not ids:  # an empty board looks the same as a broken one, so it closes nothing
         return 0
     rows = conn.execute(
@@ -212,6 +219,44 @@ def close_missing(conn: Conn, source_id: str, batch: Batch) -> int:
     for r in rows:
         end_applications(conn, r["id"])
         audit(conn, "job_postings", r["id"], "CLOSED_AT_SOURCE")
+    return len(rows)
+
+
+def registered(conn: Conn) -> list[dict[str, Any]]:
+    """The sources that the register of target companies led to (career_watch.py). They live in the database only."""
+    rows = conn.execute(
+        """select id, type, base_url, company, polling_interval_minutes from sources
+           where origin = 'REGISTER' and permitted order by last_success nulls first, id"""
+    ).fetchall()
+    return [
+        {
+            "id": r["id"],
+            "type": r["type"],
+            "token": r["base_url"],
+            "company": r["company"],
+            "permitted": True,
+            "interval_minutes": r["polling_interval_minutes"],
+            "details": SITE_DETAILS,
+        }
+        | ({"country": country()} if r["type"] == "smartrecruiters" else {})
+        for r in rows
+    ]
+
+
+def close_stale(conn: Conn) -> int:
+    """A posting that no source has shown for two weeks, or a mail alert older than six weeks, leaves the queue."""
+    rows = conn.execute(
+        """update job_postings j set status = 'CLOSED' from sources s
+           where s.id = j.source_id and j.status <> 'CLOSED' and s.type <> 'manual' and (
+             (s.type <> 'inbox' and j.last_seen < now() - make_interval(days => %s))
+             or (s.type = 'inbox' and j.first_seen_at < now() - make_interval(days => %s)))
+           returning j.id""",
+        (STALE_DAYS, ALERT_DAYS),
+    ).fetchall()
+    for r in rows:
+        end_applications(conn, r["id"])
+        audit(conn, "job_postings", r["id"], "CLOSED_AS_STALE")
+    conn.commit()
     return len(rows)
 
 
@@ -237,7 +282,10 @@ def run(
         "sources_failed": 0,
         "deferred": 0,
     }
-    for src in config("source_registry")["sources"]:
+    begun = time.monotonic()
+    for src in [*config("source_registry")["sources"], *registered(conn)]:
+        if time.monotonic() - begun > BUDGET_SECONDS:  # what is left stays due and goes first next time
+            break
         if (
             only not in ("all", src["id"]) or not src["permitted"] or src.get("passive")
         ):  # passive: filled by mail or by hand
@@ -255,9 +303,6 @@ def run(
             continue
         started = time.monotonic()
         try:
-            batch = table[src["type"]](src, None)
-            counts = {"new": 0, "updated": 0, "duplicate": 0, "same": 0}
-            truncated = False
             known = {
                 r["external_id"]: r
                 for r in conn.execute(
@@ -265,7 +310,10 @@ def run(
                     (src["id"],),
                 )
             }
-            seen = []
+            batch = table[src["type"]](src | {"known": set(known)}, None)
+            counts = {"new": 0, "updated": 0, "duplicate": 0, "same": 0}
+            truncated = False
+            seen = list(batch.present)
             for p in batch.postings:
                 if p.external_id not in known and totals["new"] + counts["new"] >= max_new:
                     truncated = True
@@ -287,11 +335,23 @@ def run(
                 (src["id"], seen),
             )
             closed = close_missing(conn, src["id"], batch)
+            truncated = truncated or bool(batch.waiting)
+            conn.execute(
+                """update sources set last_checked = now(), listed = %s, opened = %s, unparsed = %s, waiting = %s
+                   where id = %s""",
+                (
+                    batch.listed if batch.listed is not None else len(batch.postings),
+                    batch.opened or len(batch.postings),
+                    batch.unparsed or batch.skipped,
+                    batch.waiting,
+                    src["id"],
+                ),
+            )
             # A truncated source keeps its old success time, so the next run picks up the rest at once.
             conn.execute(
-                """update sources set health = %s, last_error_code = null,
+                """update sources set health = %s, last_error_code = %s,
                             last_success = case when %s then last_success else now() end where id = %s""",
-                ("DEGRADED" if batch.skipped else "OK", truncated, src["id"]),
+                ("DEGRADED" if batch.skipped or batch.error else "OK", batch.error or None, truncated, src["id"]),
             )
             conn.execute(
                 """insert into sync_cursors (source_id, last_succeeded_at) values (%s, now())
@@ -303,7 +363,7 @@ def run(
             conn.rollback()
             code = error_code(exc)
             conn.execute(
-                "update sources set health = %s, last_error_code = %s where id = %s",
+                "update sources set health = %s, last_error_code = %s, last_checked = now() where id = %s",
                 ("DISABLED" if code == "KEY_MISSING" else "FAILED", code, src["id"]),
             )
             conn.commit()
@@ -326,4 +386,5 @@ def run(
             truncated=truncated,
             duration_ms=int((time.monotonic() - started) * 1000),
         )
+    totals["closed"] += close_stale(conn)
     return totals

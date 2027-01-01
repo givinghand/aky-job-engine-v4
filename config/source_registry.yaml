@@ -38,6 +38,8 @@ sources:
   # Filled by job-alert e-mails and by hand. The engine never opens kariyer.net or LinkedIn itself.
   - {id: "alert:kariyer.net", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
   - {id: "alert:linkedin", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
+  - {id: "alert:indeed", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
+  - {id: "alert:glassdoor", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
   - {id: "manual:owner", type: manual, token: "added by the owner", company: "", permitted: true, passive: true, interval_minutes: 1440}
   # One Adzuna source per country. Runs only when ADZUNA_APP_ID and ADZUNA_APP_KEY exist.
   - {id: "adzuna:gb", type: adzuna, token: gb, company: "", permitted: true, requires_key: true, interval_minutes: 720}

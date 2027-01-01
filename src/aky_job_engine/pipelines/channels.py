@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -10,7 +11,9 @@ from operators.core.auth import is_restricted_url
 from ..adapters.portal import support
 from ..database import Conn
 from ..settings import config, data
+from . import career_source
 from .fulltext import apply_address
+from .sources import ACCOUNT_SYSTEMS
 
 
 def portals() -> dict[str, Any]:
@@ -37,6 +40,8 @@ def classify(app: dict[str, Any]) -> tuple[str, str]:
         return "MANUAL", "PLATFORM_FORBIDS_AUTOMATION"
     if (urlsplit(url).hostname or "").lower() in portals():
         return "BROWSER", "PORTAL_CHECKED"
+    if any(re.search(career_source.CLOSED[name], url, re.I) for name in ACCOUNT_SYSTEMS):
+        return "MANUAL", "ACCOUNT_REQUIRED"
     if support(app["provider"]) == "ASSISTED_BROWSER":
         return "MANUAL", "BOT_CHECK_ON_FORM"
     return "MANUAL", "PORTAL_NOT_CHECKED"

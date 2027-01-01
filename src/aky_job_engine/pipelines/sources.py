@@ -17,7 +17,7 @@ from ..collectors import COLLECTORS
 from ..collectors.web import public
 from ..log import error_code
 from ..models import Batch
-from . import career_source
+from . import career_source, classify
 
 # Systems that answer through their own documented list, before any page of the site is read.
 LISTS = ("greenhouse", "lever", "ashby", "smartrecruiters", "recruitee", "personio", "workable")
@@ -41,6 +41,11 @@ class Found:
     token: str = ""
     batch: Batch | None = None
     page: career_source.Source | None = None
+
+
+def country() -> str | None:
+    """A large board is asked for Türkiye only as long as the search stays in Istanbul."""
+    return "tr" if classify.areas() == ("ISTANBUL",) else None
 
 
 def company_name(name: str) -> str:
@@ -87,6 +92,8 @@ def examine(
         for kind, token in candidates(seen)[:MAX_TRIES]:
             src: dict[str, Any] = {"id": f"{kind}:{catalog_id}", "token": token, "company": out.company}
             src["details"] = details
+            if kind == "smartrecruiters":
+                src["country"] = country()
             try:
                 batch = COLLECTORS[kind](src, client)
             except Exception as exc:  # one company's odd answer is not a reason to stop

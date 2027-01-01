@@ -2,6 +2,8 @@ import { access, badge, card, empty, facts, h, note, num, out, select, table, wh
 import { label } from "../labels.js";
 
 const lower = (s) => (s ?? "").toLocaleLowerCase("tr-TR");
+const channels = (r) => [["API", r.by_api], ["Tarayıcı", r.by_browser], ["Elle", r.by_hand]].filter(([, n]) => n).map(([name, n]) => `${name} ${n}`).join(", ") || "Yok";
+const parsed = (r) => (r.opened == null ? "Henüz okunmadı" : `${num(r.opened - (r.unparsed ?? 0))} / ${num(r.opened)}`);
 const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr"));
 
 export const companies = {
@@ -12,6 +14,7 @@ export const companies = {
     const columns = [
       { head: "Şirket", cell: (r) => r.name }, { head: "Sektör", cell: (r) => r.sector }, { head: "Öncelik", wide: true, cell: (r) => r.priority }, { head: "Kaynak erişimi", cell: (r) => access(r.access) },
       { head: "Son başarılı tarama", cell: (r) => when(r.last_ok) }, { head: "İlan", num: true, cell: (r) => num(r.jobs) }, { head: "Uygun", num: true, cell: (r) => num(r.fit) },
+      { head: "Başvurulabilir", num: true, wide: true, cell: (r) => num(r.applicable) }, { head: "Başvuru kanalı", wide: true, cell: (r) => channels(r) }, { head: "Hata", num: true, wide: true, cell: (r) => num(r.errors) },
       { head: "Gerçek başvuru", num: true, wide: true, cell: (r) => num(r.applied_real) }, { head: "Simülasyon", num: true, wide: true, cell: (r) => num(r.applied_simulated) },
     ];
     const draw = () => {
@@ -43,9 +46,11 @@ export const company = {
   render({ data: d }) {
     if (!d) return [card(null, empty("Bu şirket bulunamadı."))];
     return [
-      card(null, h("h1", {}, d.name), h("p", { class: "tags" }, access(d.access), out(d.careers_url, "Kariyer sayfası"), h("a", { href: `#/ilanlar?q=${encodeURIComponent(d.name)}` }, "İlanlarda ara")),
+      card(null, h("h1", {}, d.name), h("p", { class: "tags" }, access(d.access), out(d.careers_url, "Kariyer sayfası"), out(d.source_url, "İlan kaynağı"), out(d.terms_url, "Kullanım koşulları"), h("a", { href: `#/ilanlar?q=${encodeURIComponent(d.name)}` }, "İlanlarda ara")),
         facts(["Sektör", d.sector], ["Öncelik", d.priority], ["Erişim nedeni", d.reason ? label(d.reason) : "Yok"], ["Son kontrol", when(d.checked_at)], ["Son başarılı tarama", when(d.last_ok)],
-          ["Bulunan ilan", num(d.jobs)], ["Uygun ilan", num(d.fit)], ["Gerçek başvuru", num(d.applied_real)], ["Simülasyon başvurusu", num(d.applied_simulated)], ["E-postayla CV", d.email_policy === "NO_CV_BY_EMAIL" ? "Şirket kabul etmiyor" : "Engel yok"])),
+          ["Bulunan ilan", num(d.jobs)], ["Uygun ilan", num(d.fit)], ["Başvurulabilir ilan", num(d.applicable)], ["Başvuru kanalı", channels(d)],
+          ["Okuma yöntemi", d.adapter || "Yok"], ["Başvuru sistemi", d.systems || "Tanınmadı"], ["Kaynakta listelenen", d.listed == null ? "Bilinmiyor" : num(d.listed)], ["Ayrıştırılan / açılan", parsed(d)],
+          ["Yeniden kontrol", d.every_minutes ? `${num(d.every_minutes / 60)} saatte bir` : "Haftada bir"], ["Gerçek başvuru", num(d.applied_real)], ["Simülasyon başvurusu", num(d.applied_simulated)], ["E-postayla CV", d.email_policy === "NO_CV_BY_EMAIL" ? "Şirket kabul etmiyor" : "Engel yok"])),
       card("Kaynak geçmişi", d.history?.length ? h("ol", { class: "history" }, d.history.map((x) => h("li", {}, when(x.at), h("span", {}, access(x.status), x.code && h("small", {}, label(x.code)))))) : empty("Bu şirketin sayfası motor tarafından henüz taranmadı."),
         note("Kayıt yalnız durum değişince eklenir. Geçmiş 31 Aralık 2026'da başlar.")),
     ];

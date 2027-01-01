@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlsplit
 import httpx
 
 from ..adapters.gmail import Gmail, Incoming, Mail
-from ..collectors.inbox_alerts import _BUTTON, _LEAVE, extract, postings, unwrap
+from ..collectors.inbox_alerts import extract, postings, unwrap
 from ..database import Conn, audit
 from ..settings import Settings
 from . import discover, manual
@@ -196,7 +196,7 @@ def _postings(conn: Conn, m: Incoming) -> int:
 def read_alerts(conn: Conn, mail: Gmail) -> dict[str, int]:
     """DRY_RUN with Gmail connected: reads job alerts only. Replies stay untouched and nothing is sent."""
     discover.sync_registry(conn)
-    counts = {"alert_mails": 0, "alert_postings": 0}
+    counts = {"alert_mails": 0, "alert_postings": 0, "mails_without_posting": 0}
     for m in mail.alerts(ALERT_QUERY):
         if not _from(m.sender, ALERT_SENDERS):
             continue
@@ -205,6 +205,7 @@ def read_alerts(conn: Conn, mail: Gmail) -> dict[str, int]:
         counts["alert_mails"] += 1
         _open_redirects(m)
         counts["alert_postings"] += _postings(conn, m)
+        counts["mails_without_posting"] += not postings(m.links, m.text)
         if postings(m.links, m.text):  # a mail without a readable posting is looked at again until it leaves the window
             conn.execute(
                 """insert into inbox_events (gmail_message_id, thread_id, classification, dry_run)
@@ -249,46 +250,7 @@ def shapes(mail: Gmail, days: int = 30) -> list[str]:
             links[_pattern(url) + mark] += 1
         top = ", ".join(f"{k} x{n}" for k, n in links.most_common(12))
         seen[f"{host} | {found} ilan | {top}"] += 1
-        if "kariyer.net" in m.sender:
-            words = {
-                w: len(re.findall(w, m.text, re.I))
-                for w in ("ilan", "başvur", "pozisyon", "istanbul", "şifre", "kampanya")
-            }
-            seen[f"words {len(m.text)} chars " + " ".join(f"{k}={v}" for k, v in words.items())] += 1
-            seen.update(_redirects(m))
     return [f"{n}x {line}" for line, n in seen.most_common(40)]
-
-
-def _redirects(m: Incoming) -> list[str]:
-    """Where the mail redirect of kariyer.net leads, as a pattern. Links that unsubscribe or change settings are not asked."""
-    out = []
-    with httpx.Client(timeout=6) as web:
-        for url, label in m.links:
-            text = " ".join(label.split())
-            if urlsplit(url).hostname != "link.kariyer.net" or _LEAVE.search(text):
-                continue
-            kind = (
-                "empty"
-                if not text
-                else "button"
-                if _BUTTON.fullmatch(text)
-                else prefilter(label.strip().splitlines()[0]) or "fits"
-            )
-            hops, target = [], url
-            for _ in range(4):
-                if urlsplit(target).hostname != "link.kariyer.net":
-                    break
-                try:
-                    r = web.get(target, follow_redirects=False)
-                except httpx.HTTPError:
-                    hops.append("no-answer")
-                    break
-                target = r.headers.get("location") or ""
-                hops.append(f"{r.status_code}>{_pattern(target) if target else '-'}")
-                if not target:
-                    break
-            out.append(f"link {kind} {' '.join(hops) or 'not-asked'}")
-    return out[:40]
 
 
 def _alert(conn: Conn, m: Incoming) -> int:

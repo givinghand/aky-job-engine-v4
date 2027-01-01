@@ -1,5 +1,13 @@
 # Değişiklikler
 
+## 0.9.0 (2027-01-01)
+
+- Kayıtlı hedef firmaların kariyer sayfasından okunabilir bir ilan listesi bulunursa kaynak kendiliğinden eklenir; yalnız veritabanında durur.
+- Yeni okuyucular: Recruitee, Personio, Workable, Teamtailor ve şirketin kendi sitesi (site haritası ve `JobPosting` verisi). robots.txt ve site retleri geçerlidir.
+- İki hafta görülmeyen ilan ve altı haftadan eski uyarı ilanı kapanır. Her ilana başvuru kanalı yazılır.
+- Panelde firma başına kaynak durumu, okuma sonucu, başvurulabilir ilan ve kanal. Migration 0017.
+- Indeed ve Glassdoor uyarı bağlantıları. `survey` işlemi: kayıttaki firmaları saklamadan ölçer.
+
 ## 0.8.0 (2026-12-31)
 
 - Salt okunur kontrol paneli: GitHub Pages, Supabase Auth, telefon ve bilgisayar ([docs/DASHBOARD.md](docs/DASHBOARD.md)). Migration 0016.
