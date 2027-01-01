@@ -445,6 +445,46 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Result'
+  /v3/jobs/{id}/answers:
+    post:
+      summary: Approved values of at most 5 named answers, for the one job whose lease is held
+      x-scope: result
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, lease_id, fencing_token, keys]
+              properties:
+                mode: {type: string}
+                lease_id: {type: string}
+                fencing_token: {type: integer}
+                keys: {type: array, minItems: 1, maxItems: 5, items: {type: string}}
+      responses:
+        '200':
+          description: answers holds only the names that have a value in the central bank
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: {type: integer}
+                  answers: {type: object, additionalProperties: {type: string}}
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '422':
+          $ref: '#/components/responses/E422'
   /v3/jobs/{id}/release:
     post:
       summary: Give the job back; UNCERTAIN goes to a person

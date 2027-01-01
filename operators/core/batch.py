@@ -14,6 +14,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Protocol
 
 import httpx
@@ -121,9 +122,12 @@ class BatchOperator:
         duplicate_guard: DuplicateApplicationGuard | None = None,
         should_stop: Callable[[], str | None] = lambda: None,
         clock: Callable[[], float] = time.monotonic,
+        # OperatorBridgeClient.fetch_answers. Left out in DRY_RUN runs: placeholders are enough there.
+        read_answers: Callable[[int, str, int, tuple[str, ...]], dict[str, str]] | None = None,
     ) -> None:
         if mode is not OperatorMode.DRY_RUN:
             raise ValueError("Batches work in DRY_RUN only")
+        self.read_answers = read_answers
         self.bridge, self.submitter, self.mode = bridge, submitter, mode
         self.auth = auth or AuthRegistry()
         self.duplicate_guard = duplicate_guard or DuplicateApplicationGuard()
@@ -376,6 +380,7 @@ class BatchOperator:
                 expected_title=str(item.get("title", "")),
                 channel=channel,
                 owner_answered=tuple(str(q) for q in item.get("owner_answers", ())),
+                answer_values=partial(self.read_answers, *held) if self.read_answers else None,
             )
         )
         if not answer.submitted_attempt_started:
@@ -407,10 +412,7 @@ class BatchOperator:
                 self.bridge.handoff(*held, handoff_arg, answer.questions if handoff_arg == "UNKNOWN_QUESTION" else ())
             if code in WALL_STATUS:
                 paused_platforms.add(platform)
-                reported_status = (
-                    "SESSION_EXPIRED" if code == "LOGIN_REQUIRED" and "SESSION" in detail.upper() else WALL_STATUS[code]
-                )
-                tell(self.bridge, health_key, reported_status)
+                tell(self.bridge, health_key, WALL_STATUS[code])
             return "HANDOFF", specific, detail
 
         if answer.outcome == "APPLIED_CONFIRMED" and answer.pdf_sha256_echo != cv.sha256:

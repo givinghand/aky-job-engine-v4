@@ -89,7 +89,7 @@ def route(app: dict[str, Any]) -> str:
 
 
 def missing_answers(app: dict[str, Any], owner: frozenset[str] = frozenset()) -> list[str]:
-    """`owner` names the answers that the owner gave on the panel; they are in the central bank."""
+    """`owner` names the answers that the central bank or the profile has for this job's country."""
     bank = data("approved_answer_bank")
     needed = (
         ["work_authorization_outside_turkiye", "visa_sponsorship_needed"]
@@ -106,7 +106,9 @@ def run(conn: Conn, s: Settings, portal: Portal | None = None) -> dict[str, int]
 def hand_out(conn: Conn, s: Settings) -> dict[str, int]:
     """Decides for every finished CV which way its application goes. Sends nothing, so it also runs with the API motor off."""
     counts = {"manual_only": 0, "waiting_answer": 0}
-    answered = frozenset(r["key"] for r in conn.execute("select key from answer_bank").fetchall())
+    lookups = {
+        k: channels.answer_lookup(conn, k) for k in ("work_authorization_outside_turkiye", "visa_sponsorship_needed")
+    }
     for app in conn.execute(
         (
             SELECT
@@ -116,7 +118,8 @@ def hand_out(conn: Conn, s: Settings) -> dict[str, int]:
     ).fetchall():
         if scalar(conn, "select state from applications where id = %s for update", (app["id"],)) != app["state"]:
             continue  # another runner was faster
-        gaps = missing_answers(app, answered)
+        known = frozenset(k for k, find in lookups.items() if find(app["country"]) is not None)
+        gaps = missing_answers(app, known)
         if gaps:
             # One question for all postings, not one task per posting.
             manual.add(

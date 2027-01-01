@@ -46,7 +46,7 @@ def _is_job_detail_url(url: str, start_path: str = "") -> bool:
     path = parts.path.rstrip("/")
     if not path or path == start_path.rstrip("/"):
         return False
-    if _NON_JOB_PATH.search(parts.path):
+    if _NON_JOB_PATH.search(parts.path) and not parts.query:  # `detail?id=7` is one job
         return False
     return bool(JOB_PATH.search(parts.path))
 
@@ -121,11 +121,13 @@ def job_urls(web: Web, start: str) -> tuple[list[str], bool, str]:
             page_path = urlsplit(str(page.url)).path
             added = 0
             for target, _ in links(page.text, str(page.url)):
-                clean_target = target.split("?", 1)[0]
-                if urlsplit(clean_target).netloc == page_host and _is_job_detail_url(clean_target, page_path):
-                    if clean_target not in found:
-                        found[clean_target] = None
-                        added += 1
+                if (
+                    urlsplit(target).netloc == page_host
+                    and _is_job_detail_url(target, page_path)
+                    and target not in found
+                ):
+                    found[target] = None  # with its query: on many boards that is what names the job
+                    added += 1
             if added or not found:
                 complete = False
     return list(found), complete, refusal
@@ -322,5 +324,9 @@ def run(src: dict[str, Any], client: httpx.Client | None = None) -> Batch:
     if batch.opened and batch.unparsed == batch.opened:
         batch.error = batch.error or "NO_JOBPOSTING_DATA"
     elif batch.listed and not batch.postings and not batch.present and batch.opened == 0:
-        batch.error = batch.error or ("LISTED_DETAILS_UNREAD" if not batch.complete else "NO_MATCHING_JOB_DETAILS")
+        # A complete list without a title worth opening is a healthy answer. Anything else was not really read.
+        if opening:
+            batch.error = batch.error or "LISTED_DETAILS_UNREAD"
+        elif not batch.complete:
+            batch.error = batch.error or "NO_MATCHING_JOB_DETAILS"
     return batch

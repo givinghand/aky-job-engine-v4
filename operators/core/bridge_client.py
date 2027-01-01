@@ -474,6 +474,20 @@ class OperatorBridgeClient:
 
     # --- Job lifecycle endpoints ---
 
+    def fetch_answers(self, job_id: int, lease_id: str, fencing_token: int, keys: tuple[str, ...]) -> dict[str, str]:
+        """POST /v3/jobs/{id}/answers — the approved values for this form only, while the lease is held. Never log them."""
+        out = self._request(
+            "POST",
+            f"/v3/jobs/{job_id}/answers",
+            json_body={
+                "mode": self.config.mode.value,
+                "lease_id": lease_id,
+                "fencing_token": fencing_token,
+                "keys": list(keys),
+            },
+        )
+        return {str(k): str(v) for k, v in out.get("answers", {}).items()}
+
     def claim(
         self,
         job_id: int,

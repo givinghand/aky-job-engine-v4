@@ -50,6 +50,8 @@ class PortalSubmissionRequest:
     expected_title: str = ""
     channel: str = ""
     owner_answered: tuple[str, ...] = ()  # questions of this job that the owner answered
+    # Gives the approved values of the named answers for this job only. None: the form gets placeholders.
+    answer_values: Callable[[tuple[str, ...]], dict[str, str]] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

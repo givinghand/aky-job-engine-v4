@@ -89,6 +89,8 @@ def _access_for_batch(batch: Batch, kind: str) -> tuple[str, str]:
     if batch.error in PARSE_ERROR_CODES or (batch.opened > 0 and batch.unparsed == batch.opened):
         return "UNREAD", batch.error or "NO_JOBPOSTING_DATA"
     if batch.listed:
+        if batch.complete and not (batch.error or batch.skipped or batch.unparsed or batch.opened):
+            return "OK", ""  # the whole list was read and no title was worth opening
         return "UNREAD", batch.error or "LISTED_DETAILS_UNREAD"
     if kind != "site" and batch.complete and not batch.error:
         return "NO_JOBS", ""

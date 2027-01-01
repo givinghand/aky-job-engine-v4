@@ -287,10 +287,22 @@ class BrowserPortalSubmitter:
         if not todo.complete:
             return PortalSubmissionResponse("WAITING_USER", questions=todo.ask, portal_code="UNKNOWN_QUESTION")
 
+        values: dict[str, str] = {}
+        if request.answer_values is not None:
+            names = tuple(sorted({k for k in todo.fill.values() if k in request.answers}))
+            values = request.answer_values(names) if names else {}
+            lacking: tuple[dict[str, str | None], ...] = tuple(
+                {"question": q.label[:300], "key": todo.fill[q.label]}
+                for q in labels
+                if todo.fill.get(q.label) in names and todo.fill[q.label] not in values
+            )
+            if lacking:  # approved by name, but its value is not in the central bank: the owner fills it
+                return PortalSubmissionResponse("WAITING_USER", questions=lacking, portal_code="UNKNOWN_QUESTION")
+
         for loc, q in zip(locators, labels, strict=True):
             if q.label in todo.fill:
                 tag = str(loc.evaluate("e => e.tagName.toLowerCase()"))
-                val = f"SIM-ANSWER:{todo.fill[q.label]}"
+                val = values.get(todo.fill[q.label], f"SIM-ANSWER:{todo.fill[q.label]}")
                 if tag == "select":
                     loc.select_option(label=val)
                 else:

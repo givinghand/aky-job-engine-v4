@@ -365,7 +365,7 @@ def run(
                 bool(batch.listed)
                 and not batch.postings
                 and not batch.present
-                and (batch.unparsed > 0 or batch.skipped > 0 or batch.opened == 0)
+                and (batch.unparsed > 0 or batch.skipped > 0)
             )
             source_health = "DEGRADED" if (batch.skipped or batch.error or unreadable_list) else "OK"
             err_code = batch.error or ("LISTED_DETAILS_UNREAD" if unreadable_list else None)

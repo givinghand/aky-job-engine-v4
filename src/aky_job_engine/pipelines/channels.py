@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -66,32 +67,26 @@ def run(conn: Conn, dry_run: bool) -> dict[str, int]:
     return counts
 
 
-def resolve_answer(
-    conn: Conn,
-    key: str,
-    *,
-    country: str | None = None,
-    role_family: str | None = None,
-) -> str | None:
-    """Resolve an approved candidate answer with precedence: role -> country -> default -> private file."""
-    scopes = [
-        *(f"role:{role_family.upper()}" for _ in (0,) if role_family),
-        *(f"country:{country.upper()}" for _ in (0,) if country),
-        "default",
-    ]
-    rows = conn.execute(
-        "select scope, value from answer_bank_scopes where key = %s and scope = any(%s)",
-        (key, scopes),
-    ).fetchall()
-    by_scope = {str(r["scope"]): str(r["value"]) for r in rows}
-    for scope in scopes:
-        if scope in by_scope:
-            return by_scope[scope]
+def answer_lookup(conn: Conn, key: str) -> Callable[..., str | None]:
+    """The candidate's approved answer for one key, by country and role. The order: what the owner wrote for this role or
+    country, then the private profile file, then the general answer from the panel. Unknown stays None."""
+    rows = conn.execute("select scope, value from answer_bank_scopes where key = %s", (key,)).fetchall()
+    scoped = {str(r["scope"]): str(r["value"]) for r in rows}
     row = conn.execute("select value from answer_bank where key = %s", (key,)).fetchone()
-    if row is not None:
-        return str(row["value"])
-    val = data("approved_answer_bank").get(key)
-    return str(val) if val is not None else None
+    file = data("approved_answer_bank").get(key)
+    general = str(file) if file is not None else (str(row["value"]) if row is not None else None)
+
+    def lookup(country: str | None = None, role_family: str | None = None) -> str | None:
+        for scope in (role_family and f"role:{role_family.upper()}", country and f"country:{country.upper()}"):
+            if scope and scope in scoped:
+                return scoped[scope]
+        return general
+
+    return lookup
+
+
+def resolve_answer(conn: Conn, key: str, *, country: str | None = None, role_family: str | None = None) -> str | None:
+    return answer_lookup(conn, key)(country, role_family)
 
 
 def sync_answers(conn: Conn) -> dict[str, int]:

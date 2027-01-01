@@ -48,7 +48,7 @@ export function actions(d, api) {
       step(api, { action: "answer_question", args: { key }, button: "Bankaya kaydet", question: `"${label(key)}" cevabı merkezi cevap bankasına kaydedilsin ve bundan sonraki başvurularda kullanılsın mı?`,
         fields: [
           field("Standart cevabın", h("textarea", { name: "answer", required: true, maxlength: 2000, rows: 2 })),
-          field("Kapsam (isteğe bağlı: default, country:TR, country:EU)", h("input", { name: "scope", value: "default", maxlength: 48 })),
+          field("Kapsam (isteğe bağlı: default, country:TR, country:EU, country:ME)", h("input", { name: "scope", value: "default", maxlength: 48 })),
         ] })], "Eksik standart cevap yok."),
       missing.length > 0 && note("Kaydettiğin cevap panelde bir daha gösterilmez ve operatöre yalnız adı gider.")),
     card("Gerçek operasyon engelleri", list(readiness, (r) => [h("b", {}, label(r.motor)),

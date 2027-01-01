@@ -522,7 +522,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(out, indent=2, sort_keys=True))
         return code
     except LockAcquisitionError as exc:
-        print(json.dumps({"error": "LOCK_BUSY", "detail": str(exc)}), file=sys.stderr)
+        # The same shape as every other stop, so that the agent reads `state` and `code`.
+        print(json.dumps({"state": "BLOCKED", "code": "LOCK_BUSY", "detail": str(exc)}))
         return 2
     except (BridgeError, SecretStoreError, ValueError) as exc:
         error = exc.code if isinstance(exc, BridgeError) else "INVALID_CONFIG"

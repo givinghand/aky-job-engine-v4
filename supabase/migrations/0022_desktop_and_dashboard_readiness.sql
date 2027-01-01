@@ -40,11 +40,11 @@ create function panel_operations() returns jsonb language sql stable set search_
   select panel_operations_before_desktop() || jsonb_build_object('operators', panel_operators())
 $$;
 
--- 2. Optional country/role-scoped candidate answers alongside the default central answer bank.
--- Raw values stay strictly inside engine-only tables (RLS enabled, no select for aky_dashboard).
+-- 2. Optional country/role-scoped candidate answers. The general answer stays in answer_bank (0021), in one place only.
+-- Values stay inside engine-only tables (RLS enabled, no select for aky_dashboard).
 create table answer_bank_scopes (
   key text not null check (key ~ '^[a-z0-9_]{2,60}$'),
-  scope text not null default 'default' check (scope ~ '^(default|country:[A-Z]{2,6}|role:[A-Z0-9_]{2,40})$'),
+  scope text not null check (scope ~ '^(country:[A-Z]{2,6}|role:[A-Z0-9_]{2,40})$'),
   value text not null check (length(value) between 1 and 2000),
   source text not null default 'OWNER_PANEL',
   updated_at timestamptz not null default now(),
@@ -52,22 +52,19 @@ create table answer_bank_scopes (
 );
 alter table answer_bank_scopes enable row level security;
 
-insert into answer_bank_scopes (key, scope, value, source, updated_at)
-  select key, 'default', value, source, updated_at from answer_bank
-  on conflict (key, scope) do nothing;
-
 create function save_scoped_answer(p_key text, p_value text, p_scope text default 'default') returns void
 language plpgsql set search_path = aky as $$
 declare sc text := coalesce(nullif(trim(p_scope), ''), 'default');
 begin
-  if sc !~ '^(default|country:[A-Z]{2,6}|role:[A-Z0-9_]{2,40})$' then
+  if sc = 'default' then
+    perform save_answer(p_key, p_value);
+    return;
+  end if;
+  if sc !~ '^(country:[A-Z]{2,6}|role:[A-Z0-9_]{2,40})$' then
     raise exception 'BAD_SCOPE';
   end if;
   insert into answer_bank_scopes (key, scope, value) values (p_key, sc, p_value)
     on conflict (key, scope) do update set value = excluded.value, updated_at = now();
-  if sc = 'default' then
-    perform save_answer(p_key, p_value);
-  end if;
 end $$;
 
 -- 3. Narrow owner actions: add job review decision (SHORTLISTED / FILTERED_OUT) and optional answer scope.
@@ -243,6 +240,52 @@ begin
     values ('owner_actions', p_request::text, 'OWNER_' || upper(p_action), jsonb_build_object('state', out->>'state'), 'owner');
   return out;
 end $$;
+
+-- 4. The operator never gets the answer bank. For the one job it holds a lease on, it may ask for the values of the
+-- answers that this job's form needs. Country and role scopes are applied here; the log keeps names, never values.
+alter function bridge(text, text, text, jsonb, jsonb, text) rename to bridge_before_answers;
+revoke all on function bridge_before_answers(text, text, text, jsonb, jsonb, text) from public, aky_bridge;
+
+create function bridge(p_token text, p_method text, p_path text, p_query jsonb, p_body jsonb, p_key text) returns jsonb
+language plpgsql security definer set search_path = aky, pg_temp as $$
+declare out jsonb; t api_tokens; l job_leases; jid bigint; wanted text[]; vals jsonb; land text; family text; mode text;
+begin
+  if p_method <> 'POST' or p_path !~ '^/v3/jobs/[0-9]{1,15}/answers$' then
+    return bridge_before_answers(p_token, p_method, p_path, p_query, p_body, p_key);
+  end if;
+  out := bridge_before_answers(p_token, 'GET', '/v3/doctor', '{}', '{}', null);  -- token, rate limit
+  if out->>'status' <> '200' then return out; end if;
+  select k.* into t from api_tokens k where k.token_hash = secret_hash(p_token) or k.id = (select s.token_id from access_tokens a
+    join service_sessions s on s.id = a.session_id where a.token_hash = secret_hash(p_token));
+  if not 'result' = any(t.scopes) then return '{"status": 403, "body": {"error": "SCOPE_MISSING"}}'; end if;
+  select bridge_mode into mode from automation_state;
+  if coalesce(p_body->>'mode', '') <> mode or t.mode <> mode then return '{"status": 403, "body": {"error": "MODE_MISMATCH"}}'; end if;
+  if jsonb_typeof(p_body->'keys') is distinct from 'array' or jsonb_array_length(p_body->'keys') not between 1 and 5 then
+    return '{"status": 422, "body": {"error": "KEYS_1_TO_5"}}';
+  end if;
+  jid := split_part(p_path, '/', 4)::bigint;
+  select * into l from job_leases where id::text = p_body->>'lease_id' and job_id = jid and token_id = t.id
+    and dry_run = (mode = 'DRY_RUN') and state = 'ACTIVE' and expires_at > now() and fencing_token::text = p_body->>'fencing_token';
+  if not found then return '{"status": 409, "body": {"error": "LEASE_NOT_HELD"}}'; end if;
+  select s.dimensions->>'country', s.role_family into land, family from job_scores s
+    where s.job_id = jid order by s.evaluated_at desc, s.id desc limit 1;
+  select array_agg(distinct e) into wanted from jsonb_array_elements_text(p_body->'keys') e;
+  select coalesce(jsonb_object_agg(k.key, v.value), '{}') into vals
+    from answer_keys k cross join lateral (
+      select x.value from (
+        select value, case when scope like 'role:%' then 1 else 2 end as rank from answer_bank_scopes
+          where key = k.key and scope in ('role:' || upper(coalesce(family, '-')), 'country:' || upper(coalesce(land, '-')))
+        union all
+        select value, 3 from answer_bank where key = k.key) x
+      order by x.rank limit 1) v
+    where k.key = any(wanted);
+  insert into audit_log (entity_type, entity_id, event_code, safe_metadata, actor)
+    values ('job_postings', jid::text, 'ANSWERS_READ',
+      jsonb_build_object('keys', (select coalesce(jsonb_agg(x), '[]') from jsonb_object_keys(vals) x)), 'agent:' || t.operator_id);
+  return jsonb_build_object('status', 200, 'body', jsonb_build_object('job_id', jid, 'answers', vals));
+end $$;
+revoke all on function bridge(text, text, text, jsonb, jsonb, text) from public;
+grant execute on function bridge(text, text, text, jsonb, jsonb, text) to aky_bridge;
 
 revoke all on function panel_operators(), panel_operations(), save_scoped_answer(text, text, text), owner_list(), owner_write(text, jsonb) from public;
 grant execute on function panel_operators(), panel_operations() to aky_dashboard;

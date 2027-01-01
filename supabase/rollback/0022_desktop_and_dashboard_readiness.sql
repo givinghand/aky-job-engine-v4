@@ -7,6 +7,10 @@ drop function if exists panel_operators();
 drop policy if exists dashboard_read on service_accounts;
 revoke select on service_accounts from aky_dashboard;
 
+drop function if exists bridge(text, text, text, jsonb, jsonb, text);
+alter function bridge_before_answers(text, text, text, jsonb, jsonb, text) rename to bridge;
+grant execute on function bridge(text, text, text, jsonb, jsonb, text) to aky_bridge;
+
 drop function if exists save_scoped_answer(text, text, text);
 drop table if exists answer_bank_scopes;
 
@@ -139,5 +143,5 @@ begin
   return out;
 end $$;
 
-delete from schema_migrations where name = '0022_desktop_and_dashboard_readiness';
+delete from schema_migrations where version = '0022_desktop_and_dashboard_readiness';
 notify pgrst, 'reload schema';

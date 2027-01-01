@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
@@ -13,7 +14,8 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-8"
+VERSION = "rules-9"
+AUTHORIZATION = "work_authorization_outside_turkiye"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
 
 
@@ -117,7 +119,14 @@ class Score:
         return "SHORTLISTED"
 
 
-def score(title: str, text: str, location: str, workplace: str | None) -> Score:
+def score(
+    title: str,
+    text: str,
+    location: str,
+    workplace: str | None,
+    authorization: Callable[..., str | None] | None = None,
+) -> Score:
+    """`authorization` looks the candidate's work-permit answer up by country (private file and central answer bank)."""
     s = Score(family=family_of(title), country=region_of(location))
     out = prefilter(title)
     if out:
@@ -177,15 +186,12 @@ def score(title: str, text: str, location: str, workplace: str | None) -> Score:
         s.flags.append("UNKNOWN_LOCATION")
     if s.country != "TR":
         s.flags.append("WORK_AUTHORIZATION_QUESTION")
-        if data("approved_answer_bank")["work_authorization_outside_turkiye"] is None:
+        answer = authorization(s.country) if authorization else data("approved_answer_bank")[AUTHORIZATION]
+        if answer is None:
             s.flags.append("WORK_AUTHORIZATION_UNCLEAR")
-        # North American employers rarely sponsor: without a stated path a person decides before any CV is built.
-        if (
-            s.country == "NA"
-            and not _cfg("sponsorship").search(text)
-            and data("approved_answer_bank")["work_authorization_outside_turkiye"] is None
-        ):
-            s.flags.append("NO_SPONSORSHIP_STATED")
+            # North American employers rarely sponsor: without a stated path a person decides before any CV is built.
+            if s.country == "NA" and not _cfg("sponsorship").search(text):
+                s.flags.append("NO_SPONSORSHIP_STATED")
     years = [int(y) for y in re.findall(r"\b(\d{1,2})\s?\+?\s?(?:-\s?\d{1,2}\s?)?years", text, re.I) if int(y) <= 30]
     need = max(years, default=5)
     senior = 10 if need <= 8 else 7 if need <= 10 else 3 if need < 15 else 1
@@ -210,16 +216,28 @@ def run(conn: Conn) -> dict[str, int]:
            and not exists (select 1 from audit_log a where a.entity_type = 'job_postings' and a.entity_id = j.id::text and a.event_code = 'MANUAL_OVERRIDE')""",
         (version(),),
     )
+    # A new or changed answer judges the foreign postings again; a person's own decision still stays.
+    conn.execute(
+        """update job_postings j set status = 'NORMALIZED' where status in ('SHORTLISTED','REVIEW_REQUIRED','FILTERED_OUT')
+           and exists (select 1 from job_scores s where s.job_id = j.id and s.model_version = %(v)s
+               and s.description_hash = j.description_hash and 'WORK_AUTHORIZATION_QUESTION' = any(s.flags)
+               and s.evaluated_at < (select max(u.updated_at) from (select updated_at from answer_bank where key = %(k)s
+                   union all select updated_at from answer_bank_scopes where key = %(k)s) u))
+           and not exists (select 1 from audit_log a where a.entity_type = 'job_postings' and a.entity_id = j.id::text and a.event_code = 'MANUAL_OVERRIDE')""",
+        {"v": version(), "k": AUTHORIZATION},
+    )
     rows: list[dict[str, Any]] = conn.execute(
         """select j.*, s.type as provider, cv_by_email_refused(j.company_id) as refused from job_postings j
            join sources s on s.id = j.source_id where j.status = 'NORMALIZED' order by j.id for update of j skip locked"""
     ).fetchall()
     scored, states, trail = [], [], []
+    from .channels import answer_lookup
     from .channels import classify as channel_of
 
     now = version()
+    authorization = answer_lookup(conn, AUTHORIZATION)
     for j in rows:
-        s = score(j["title"], j["description"] or "", j["location"], j["workplace_type"])
+        s = score(j["title"], j["description"] or "", j["location"], j["workplace_type"], authorization)
         if j["possible_duplicate_of"]:
             s.flags.append("POSSIBLE_DUPLICATE")
         reasons = s.rejected or (["LOW_SCORE"] if s.status == "FILTERED_OUT" else [])

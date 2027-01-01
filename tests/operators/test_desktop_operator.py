@@ -193,8 +193,8 @@ def test_cli_local_go_blocked_when_lock_already_held(clean_env, tmp_path, capsys
             ]
         )
     assert rc == 2
-    err = json.loads(capsys.readouterr().err)
-    assert err["error"] == "LOCK_BUSY"
+    out = json.loads(capsys.readouterr().out)
+    assert (out["state"], out["code"]) == ("BLOCKED", "LOCK_BUSY")
 
 
 # --- 3. Real Multi-Process Lock Collision & Abrupt Crash Release ---

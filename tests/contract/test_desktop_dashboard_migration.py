@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import uuid
 
 import psycopg
 import pytest
@@ -108,5 +107,3 @@ def test_migration_0022_rollback_and_reapply(conn):
     conn.commit()
     assert db.migrate(Settings(database_url=url)) == ["0022_desktop_and_dashboard_readiness"]
     assert db.scalar(conn, "select panel_operators()") == []
-    # Also ensure uuid import is used cleanly via request_id check in aky_owner if needed
-    assert uuid.uuid4().hex
