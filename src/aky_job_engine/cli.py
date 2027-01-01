@@ -303,6 +303,8 @@ def _source_report(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[st
     rows, totals = report.target_sources(conn)
     for row in rows:  # register number, codes and counts only
         print("company " + json.dumps(row), file=sys.stderr)
+    for row in report.register_sources(conn):
+        print("source " + json.dumps(row), file=sys.stderr)
     return totals
 
 

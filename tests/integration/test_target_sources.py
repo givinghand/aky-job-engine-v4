@@ -87,6 +87,9 @@ def test_the_panel_shows_source_state_per_company(conn, monkeypatch):
 
 def test_the_report_for_the_log_names_no_company(conn, monkeypatch):
     found_for(conn, monkeypatch)
+    numbers = {r["catalog_id"] for r in conn.execute("select catalog_id from company_registry")}
+    found = report.register_sources(conn)
+    assert found and all(r["id"].split(":")[1] in numbers for r in found)
     rows, totals = report.target_sources(conn)
     names = [r["name"] for r in conn.execute("select name from company_registry")]
     assert len(rows) == len(names) and not [n for n in names if n in str(rows) + str(totals)]

@@ -26,7 +26,7 @@ from .web import Web, public
 MAX_SITEMAPS = 8
 MAX_DETAILS = 25
 JOB_PATH = re.compile(
-    r"/(jobs?|vacanc\w*|vacature\w*|stellen\w*|positions?|openings?|is-ilan\w*|requisitions?|jobdetail\w*|offres?|offers?)/[^/?]"
+    r"/(jobs?|vacanc\w*|vacature\w*|stellen\w*|positions?|openings?|job-openings?|careerdetail|is-ilan\w*|requisitions?|jobdetail\w*|offres?|offers?)/[^/?]"
     r"|/(careers?|karriere|kariyer|join-us|lavora-con-noi|empleo)/(?:[^/?]+/)*[^/?]*[^/?-]+-[^/?-]+-[^/?-]+",
     re.I,
 )
