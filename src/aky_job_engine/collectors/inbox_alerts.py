@@ -58,6 +58,18 @@ _JOBS = (
         "alert:kariyer.net",
         "https://www.kariyer.net/is-ilani/{slug}-{id}",
     ),
+    (
+        "indeed.com",
+        re.compile(r"/(?:rc/clk|viewjob|pagead/clk)()[^#]*?[?&]jk=([0-9a-f]{16})"),
+        "alert:indeed",
+        "https://tr.indeed.com/viewjob?jk={id}",
+    ),
+    (
+        "glassdoor.com",
+        re.compile(r"/(?:partner/jobListing\.htm|job-listing/)()[^#]*?[?&](?:jobListingId|jl)=(\d{6,})"),
+        "alert:glassdoor",
+        "https://www.glassdoor.com/job-listing/?jl={id}",
+    ),
 )
 _BUTTON = re.compile(
     r"(view|see|show|apply|easy apply|details?|başvur\w*|hemen başvur|ilan[ıi]? (gör\w*|incele)|incele|detay\w*|i̇ncele)\b.{0,20}",
@@ -72,7 +84,9 @@ def job_ref(url: str) -> tuple[str, str, str, str] | None:
     if parts.scheme != "https":
         return None
     for domain, pattern, source, clean in _JOBS:
-        if (host == domain or host.endswith("." + domain)) and (m := pattern.search(parts.path)):
+        if (host == domain or host.endswith("." + domain)) and (
+            m := pattern.search(f"{parts.path}?{parts.query}" if parts.query else parts.path)
+        ):
             slug = m[1] or ""
             return source, m[2], clean.format(id=m[2], slug=slug), unquote(slug).replace("-", " ").strip()
     return None

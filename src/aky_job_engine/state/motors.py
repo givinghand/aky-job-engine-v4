@@ -26,7 +26,7 @@ class Motor:
 # `default` is the limit of one run. A motor without one takes no limit.
 MOTORS: dict[str, Motor] = {
     "discovery": Motor("İlan keşfi", "discover", "Toplayıcı kaynakların belgelenmiş API'leri", 800, 1000),
-    "career_pages": Motor("Şirket kariyer sayfası takibi", "discover", "Şirket panoları ve kayıtlı firmaların kariyer sayfaları", 6, 20),
+    "career_pages": Motor("Şirket kariyer sayfası takibi", "discover", "Şirket panoları ve kayıtlı firmaların kariyer sayfaları", 30, 60),
     "scoring": Motor("İlan puanlama", "process", "Tam metin, eleme ve puan"),
     "cv": Motor("V18 CV üretimi", "process", "V18 üzerine ilana özel CV ve ön yazı", 15, 50),
     "api_submission": Motor("API destekli başvuru", "process", "İzinli API veya ilanın verdiği başvuru e-postası", 10, 10),

@@ -11,6 +11,11 @@ max_duplicate_bullet_ratio: 0.20
 # Values below are upper bounds; environment variables can lower them, never raise them above `ceilings`.
 ceilings: {applications_per_day: 10, outreach_per_day: 1}
 portal_support:          # API_SUPPORTED | ASSISTED_BROWSER | MANUAL_ONLY | UNSUPPORTED
+  recruitee:  {class: ASSISTED_BROWSER, why: "The public Careers Site API is used to list jobs only."}
+  personio:   {class: ASSISTED_BROWSER, why: "The XML feed only lists jobs."}
+  workable:   {class: ASSISTED_BROWSER, why: "The public endpoint only lists jobs."}
+  teamtailor: {class: ASSISTED_BROWSER, why: "The RSS feed only lists jobs."}
+  site:       {class: MANUAL_ONLY, why: "The company's own site; its form and terms have not been checked."}
   greenhouse: {class: ASSISTED_BROWSER, why: "Submitting needs the employer's own Job Board API key. Public endpoint only lists jobs."}
   lever:      {class: ASSISTED_BROWSER, why: "Posting an application needs an API key issued by the employer."}
   ashby:      {class: ASSISTED_BROWSER, why: "applicationForm.submit needs the employer's API key; the public endpoint only lists jobs."}

@@ -13,7 +13,7 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-7"
+VERSION = "rules-8"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
 
 
@@ -211,9 +211,12 @@ def run(conn: Conn) -> dict[str, int]:
         (version(),),
     )
     rows: list[dict[str, Any]] = conn.execute(
-        "select * from job_postings where status = 'NORMALIZED' order by id for update skip locked"
+        """select j.*, s.type as provider, cv_by_email_refused(j.company_id) as refused from job_postings j
+           join sources s on s.id = j.source_id where j.status = 'NORMALIZED' order by j.id for update of j skip locked"""
     ).fetchall()
     scored, states, trail = [], [], []
+    from .channels import classify as channel_of
+
     now = version()
     for j in rows:
         s = score(j["title"], j["description"] or "", j["location"], j["workplace_type"])
@@ -222,7 +225,8 @@ def run(conn: Conn) -> dict[str, int]:
         reasons = s.rejected or (["LOW_SCORE"] if s.status == "FILTERED_OUT" else [])
         dims = json.dumps(s.dims | {"country": s.country})
         scored.append((j["id"], now, j["description_hash"], s.total, dims, s.family, reasons, s.flags))
-        states.append((s.status, j["id"]))
+        way = channel_of(j | {"description": j["description"] or ""})
+        states.append((s.status, *way, j["id"]))
         meta = json.dumps({"status": s.status, "score": s.total, "reasons": reasons})
         trail.append(("job_postings", str(j["id"]), "SCORED", meta, "engine"))
         counts[s.status] += 1
@@ -235,7 +239,7 @@ def run(conn: Conn) -> dict[str, int]:
                rejection_reasons = excluded.rejection_reasons, flags = excluded.flags, evaluated_at = now()""",
             scored,
         )
-        cur.executemany("update job_postings set status = %s where id = %s", states)
+        cur.executemany("update job_postings set status = %s, channel = %s, channel_reason = %s where id = %s", states)
         cur.executemany(
             "insert into audit_log (entity_type, entity_id, event_code, safe_metadata, actor) values (%s,%s,%s,%s,%s)",
             trail,

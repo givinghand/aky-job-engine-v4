@@ -8,6 +8,8 @@ allowed_hosts:
   - api.adzuna.com
   - jobicy.com
   - api.smartrecruiters.com
+  - www.workable.com
+allowed_suffixes: [.recruitee.com, .jobs.personio.de, .jobs.personio.com]
 sources:
   - {id: "lever:laminarprojects", type: lever, token: laminarprojects, company: "Laminar Projects", permitted: true, interval_minutes: 240}
   - {id: "lever:wwprosolutions", type: lever, token: wwprosolutions, company: "World Wide Professional Solutions", permitted: true, interval_minutes: 720}
@@ -36,6 +38,8 @@ sources:
   # Filled by job-alert e-mails and by hand. The engine never opens kariyer.net or LinkedIn itself.
   - {id: "alert:kariyer.net", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
   - {id: "alert:linkedin", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
+  - {id: "alert:indeed", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
+  - {id: "alert:glassdoor", type: inbox, token: "job alert e-mails", company: "", permitted: true, passive: true, interval_minutes: 1440}
   - {id: "manual:owner", type: manual, token: "added by the owner", company: "", permitted: true, passive: true, interval_minutes: 1440}
   # One Adzuna source per country. Runs only when ADZUNA_APP_ID and ADZUNA_APP_KEY exist.
   - {id: "adzuna:gb", type: adzuna, token: gb, company: "", permitted: true, requires_key: true, interval_minutes: 720}
@@ -48,6 +52,11 @@ terms:
   adzuna: https://developer.adzuna.com/
   jobicy: https://jobicy.com/jobs-rss-feed
   smartrecruiters: https://developers.smartrecruiters.com/docs/posting-api
+  recruitee: https://docs.recruitee.com/reference/intro-to-careers-site-api
+  personio: https://developer.personio.de/reference/get_xml
+  workable: https://help.workable.com/hc/en-us/articles/115012771647
+  teamtailor: https://support.teamtailor.com/en/articles/11171756-rss-feed-how-to-guide
+  site: ""
   inbox: ""
   manual: ""
   rss: ""
