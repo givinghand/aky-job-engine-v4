@@ -66,3 +66,14 @@ Tarayıcıda yalnız oturum saklanır: sekme kapanınca biter, "oturumu açık t
 
 - Sayfa: veritabanında yeni bir `panel_*` fonksiyonu ve `aky_dashboard` içinde bir satır, `dashboard/js/views/` altında `{path, title, icon, load, render}`, `app.js` içindeki `PAGES` listesinde bir giriş.
 - Yetkili işlem: okuma kapısı genişletilmez. Ayrı bir fonksiyon yazılır, kendi rolü, `dashboard_allowed()` denetimi, onay metni ve `audit_log` kaydı olur. LIVE geçişi ve gerçek gönderim için sahibin ayrı onayı gerekir.
+
+## JSON import (İlanlar, "İlanları İçe Aktar")
+
+A file or pasted text: a plain array, or an object with `jobs` (and optionally `metadata.source`/`channel`). Fields per posting:
+`url`/`original_url`, `title`, `employer`/`company` (these three are required), `channel`, `external_id`/`job_id`, `location`,
+`published_at`/`publish_date`, `full_text`/`job_description`, `mandatory_qualifications`, `preferred_qualifications`,
+`salary_info`, `work_model`, `fit_score`, `fit_rationale`.
+
+The panel calls `aky_owner` with `import_discovery_json` (25 postings a call). The postings go into `intake_inbox` and the
+usual chain scores and prepares them. `fit_score` and `salary_info` are only kept in the inbox record. A posting without its
+full text is kept and completed when the same link is imported again with the text. Nothing is sent.

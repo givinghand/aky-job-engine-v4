@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import re
+from datetime import datetime
+from typing import Any
+
 from ..collectors.inbox_alerts import job_ref
 from ..database import Conn, one
 from ..log import error_code
@@ -61,6 +65,14 @@ def drain(conn: Conn) -> dict[str, int]:
                 source, ext, to_text(r["employer"]), to_text(r["title"]), link, link, to_text(r["location"]), text
             )
             p.requisition_id = r["requisition_id"]
+            if r["details"].get("import"):
+                _imported(p, r["details"])
+                ext = str(p.external_id)
+                if _complete(conn, r["details"].get("job_id"), p.description):
+                    job = r["details"]["job_id"]
+                    counts["updated"] += 1
+                    _done(conn, r["id"], job, None)
+                    continue
             known = conn.execute(
                 "select id, duplicate_of, length(coalesce(description, '')) as size from job_postings where source_id = %s and external_id = %s",
                 (source, ext),
@@ -81,9 +93,46 @@ def drain(conn: Conn) -> dict[str, int]:
             conn.rollback()
             code = error_code(exc)
             counts["refused"] += 1
-        conn.execute(
-            "update intake_inbox set processed_at = now(), job_id = %s, error_code = %s where id = %s",
-            (job, code, r["id"]),
-        )
-        conn.commit()
+        _done(conn, r["id"], job, code)
     return counts
+
+
+def _done(conn: Conn, row: int, job: int | None, code: str | None) -> None:
+    conn.execute(
+        "update intake_inbox set processed_at = now(), job_id = %s, error_code = %s where id = %s", (job, code, row)
+    )
+    conn.commit()
+
+
+# A query parameter that names the posting, on a site whose path is the same for all of them.
+_QUERY_ID = re.compile(r"[?&](gh_jid|jobid|job_id|jid|vacancyid|positionid|jl|joblistingid|id)=([^&#]+)", re.I)
+
+
+def _imported(p: Posting, details: dict[str, Any]) -> None:
+    """What the panel's JSON import knows beyond the agent's record."""
+    p.workplace_type = details.get("work_model")
+    try:
+        p.published_at = datetime.fromisoformat(details["published_at"])
+    except (KeyError, TypeError, ValueError):
+        p.published_at = None
+    if p.source_id == "manual:owner" and (m := _QUERY_ID.search(p.url)):
+        named = f"{m[1]}={m[2]}".lower()
+        p.external_id = discover.digest(f"{discover.canonical_url(p.url)}?{named}")[:20]
+        p.requisition_id = m[2][:100]
+
+
+def _complete(conn: Conn, job: int | None, text: str) -> bool:
+    """The import brings the full text of a posting that is already there, whichever source listed it first."""
+    if not job or len(text) < FULL_TEXT:
+        return False
+    row = conn.execute(
+        "select title, location from job_postings where id = %s and status not in ('CLOSED','DUPLICATE')", (job,)
+    ).fetchone()
+    if not row:
+        return False
+    conn.execute(
+        """update job_postings set description = %s, description_hash = %s, jd_origin = 'LOCAL_AGENT', status = 'NORMALIZED',
+           last_seen = now() where id = %s""",
+        (text, discover.digest(row["title"], row["location"], text), job),
+    )
+    return True
