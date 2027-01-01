@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
+
+import httpx
 
 from operators.core.auth import is_restricted_url
 
@@ -202,11 +206,68 @@ def parse_salary_floor(answer: str | None) -> tuple[float, str, str, str] | None
     return amount, currency, period, basis
 
 
-def posting_salary_below_floor(text: str, candidate_answer: str | None) -> bool:
-    """True only when the posting states an explicit salary upper bound in the same currency, period (or convertible
-    monthly/annual), and net/gross basis that is strictly below the candidate's minimum floor.
+@dataclass(frozen=True)
+class FxSnapshot:
+    """Verified exchange rates relative to 1 USD, with publication date and source."""
 
-    Unstated salaries, mismatched currencies, or ambiguous net-vs-gross postings are never rejected.
+    base: str
+    date: str
+    source: str
+    rates: dict[str, float]  # currency code -> units per 1 USD (e.g. {"EUR": 0.92, "TRY": 35.5})
+
+    def convert(self, amount: float, src: str, dst: str) -> float | None:
+        if src == dst:
+            return amount
+        r_src = 1.0 if src == self.base else self.rates.get(src)
+        r_dst = 1.0 if dst == self.base else self.rates.get(dst)
+        if not r_src or not r_dst or r_src <= 0 or r_dst <= 0:
+            return None
+        return amount * (r_dst / r_src)
+
+
+_FX_CACHE: FxSnapshot | None = None
+_FX_ATTEMPTED = False
+
+
+def fetch_fx_rates(client: httpx.Client | None = None) -> FxSnapshot | None:
+    """Fetch latest ECB reference FX rates (base USD) with date and source. Never reaches the network during tests."""
+    global _FX_CACHE, _FX_ATTEMPTED
+    if client is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    if client is None and _FX_ATTEMPTED:
+        return _FX_CACHE
+    if client is None:
+        _FX_ATTEMPTED = True
+    url = "https://api.frankfurter.app/latest?from=USD"
+    try:
+        own = client or httpx.Client(timeout=6, follow_redirects=False, headers={"User-Agent": "aky-job-engine/4"})
+        try:
+            r = own.get(url)
+            if r.status_code != 200:
+                return None
+            payload = r.json()
+        finally:
+            if client is None:
+                own.close()
+        raw_rates = payload.get("rates")
+        rate_date = str(payload.get("date") or "").strip()
+        if not isinstance(raw_rates, dict) or not rate_date:
+            return None
+        rates = {str(k).upper(): float(v) for k, v in raw_rates.items() if isinstance(v, (int, float)) and v > 0}
+        rates["USD"] = 1.0
+        snap = FxSnapshot(base="USD", date=rate_date, source="ECB/frankfurter.app", rates=rates)
+        if client is None:
+            _FX_CACHE = snap
+        return snap
+    except Exception:
+        return None
+
+
+def posting_salary_below_floor(text: str, candidate_answer: str | None, fx: FxSnapshot | None = None) -> bool:
+    """True only when the posting states an explicit salary upper bound in a matching (or FX-convertible) currency,
+    explicit monthly/annual period, and matching net/gross basis that is strictly below the candidate's minimum floor.
+
+    Unstated salaries, unconvertible currencies, or net-vs-gross mismatches are never rejected.
     """
     floor = parse_salary_floor(candidate_answer)
     if not floor or not text:
@@ -222,7 +283,9 @@ def posting_salary_below_floor(text: str, candidate_answer: str | None) -> bool:
         if not cur_match:
             continue
         currency = _SALARY_CURRENCIES.get(cur_match.group(1).lower())
-        if currency != floor_currency:
+        if not currency:
+            continue
+        if currency != floor_currency and fx is None:
             continue
         period = _period_from(around)
         basis = _basis_from(around)
@@ -236,6 +299,12 @@ def posting_salary_below_floor(text: str, candidate_answer: str | None) -> bool:
         if not nums:
             continue
         upper = max(nums)
+        if currency != floor_currency:
+            assert fx is not None  # noqa: S101
+            converted = fx.convert(upper, currency, floor_currency)
+            if converted is None:
+                continue
+            upper = converted
         upper_monthly = upper / 12.0 if period == "annual" else upper
         if best_upper_monthly is None or upper_monthly > best_upper_monthly:
             best_upper_monthly = upper_monthly

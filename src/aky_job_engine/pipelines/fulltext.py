@@ -102,19 +102,28 @@ def run(
     return counts
 
 
-_NEAR = re.compile(r"apply|application|\bcv\b|resume|r[ée]sum[ée]|send|submit|başvur|özgeçmiş|gönder|ilet", re.I)
-_NOT = re.compile(
-    r"accommodat|disabilit|privacy|gdpr|kvkk|data protection|unsubscribe|fraud|scam|press|media|agenc|verify|aydınlatma",
+_NEAR = re.compile(
+    r"apply|application|\bcv\b|resume|r[ée]sum[ée]|send|submit|başvur|özgeçmiş|gönder|ilet|bewerb|karriere|vacanc",
     re.I,
 )
-_DESK = re.compile(r"^(hr|ik|cv|jobs?|careers?|kariyer|recruit\w*|talent\w*|insankaynaklari|basvuru|apply)\b", re.I)
+_NOT = re.compile(
+    r"accommodat|disabilit|inclusive|privacy|gdpr|kvkk|data protection|unsubscribe|fraud|scam|press|media|agenc|verify|aydınlatma|test\.com|example\.com",
+    re.I,
+)
+_DESK = re.compile(
+    r"^(hr|ik|cv|jobs?|careers?|kariyer|karriere|bewerbung\w*|recruit\w*|talent\w*|vacanc\w*|insankaynaklari|basvuru|apply|application\w*)\b",
+    re.I,
+)
 
 
 def apply_address(text: str | None) -> str | None:
     """The one address the posting itself names for applications. Two candidates or a doubtful context give none."""
     found = set()
     for m in re.finditer(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text or ""):
+        addr = m[0].rstrip(".").lower()
+        if addr.startswith(("defaultuser@", "noreply@", "no-reply@", "donotreply@")):
+            continue
         around = (text or "")[max(0, m.start() - 160) : m.end() + 60]
-        if (_NEAR.search(around) or _DESK.search(m[0])) and not _NOT.search(around):
-            found.add(m[0].rstrip(".").lower())
+        if (_NEAR.search(around) or _DESK.search(addr)) and not _NOT.search(around):
+            found.add(addr)
     return found.pop() if len(found) == 1 else None
