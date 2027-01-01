@@ -66,6 +66,34 @@ def run(conn: Conn, dry_run: bool) -> dict[str, int]:
     return counts
 
 
+def resolve_answer(
+    conn: Conn,
+    key: str,
+    *,
+    country: str | None = None,
+    role_family: str | None = None,
+) -> str | None:
+    """Resolve an approved candidate answer with precedence: role -> country -> default -> private file."""
+    scopes = [
+        *(f"role:{role_family.upper()}" for _ in (0,) if role_family),
+        *(f"country:{country.upper()}" for _ in (0,) if country),
+        "default",
+    ]
+    rows = conn.execute(
+        "select scope, value from answer_bank_scopes where key = %s and scope = any(%s)",
+        (key, scopes),
+    ).fetchall()
+    by_scope = {str(r["scope"]): str(r["value"]) for r in rows}
+    for scope in scopes:
+        if scope in by_scope:
+            return by_scope[scope]
+    row = conn.execute("select value from answer_bank where key = %s", (key,)).fetchone()
+    if row is not None:
+        return str(row["value"])
+    val = data("approved_answer_bank").get(key)
+    return str(val) if val is not None else None
+
+
 def sync_answers(conn: Conn) -> dict[str, int]:
     """Tells the bridge which answers the owner has approved: names only, never the answers. A job that waited only for
     answers that exist by now goes back into the queue."""

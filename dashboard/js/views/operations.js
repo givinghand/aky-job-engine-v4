@@ -23,6 +23,11 @@ export default {
         { head: "Son hata", cell: (r) => (r.last_error ? [label(r.last_error), ", ", when(r.last_error_at)] : "Yok") },
         { head: "Son kontrol", cell: (r) => when(r.checked_at) }, { head: "Yeniden deneme", cell: (r) => when(r.retry_at) },
       ], d.platforms ?? []), note("Hiç kontrol edilmemiş platformun durumu doğrulanmış sayılmaz.")),
+      card("Operatör durumları (Remote ve Desktop)", table([
+        { head: "Operatör", cell: (r) => r.operator_id }, { head: "Ortam", cell: (r) => label(r.runtime) }, { head: "Kip", cell: (r) => badge(r.mode) },
+        { head: "Son toplu iş", cell: (r) => when(r.last_batch_at) }, { head: "Açık iş", num: true, cell: (r) => num(r.open_batches) },
+        { head: "Aktif kira", num: true, cell: (r) => num(r.active_leases) }, { head: "Toplam", num: true, cell: (r) => num(r.total_batches) },
+      ], d.operators ?? [], { none: "Henüz kayıtlı operatör yok." }), note("Remote (antigravity-cloud-v4) ve Desktop (antigravity-desktop-v4) kimlikleri ayrıdır.")),
       card("Müdahale bekleyenler", note(h("a", { href: "#/mudahale" }, "İşlem listesini aç"))),
     ];
   },

@@ -2,7 +2,8 @@ import { REPOSITORY } from "../config.js";
 import { badge, card, empty, facts, h, note, num, out, seconds, when } from "../ui.js";
 import { label } from "../labels.js";
 
-const COMMAND = "/goal aky-batch becerisini uygula, DONE olana kadar sürdür";
+const REMOTE_CMD = "/goal aky-batch becerisini uygula, DONE olana kadar sürdür";
+const DESKTOP_CMD = "uv run --no-sync python -m operators.cli --runtime local run";
 
 function copyBox(text) {
   const button = h("button", { class: "plain", onclick: async () => {
@@ -16,7 +17,10 @@ export default {
   path: "motorlar", title: "Motorlar", icon: "motor", live: true,
   load: (api) => api.view("motors"),
   render: ({ data: d }) => [
-    card("Antigravity toplu başlangıç komutu", copyBox(COMMAND), note("Bu panel Antigravity'yi başlatmaz. Komutu Antigravity'de kendin çalıştırırsın, aynı komut yarım kalan işi de sürdürür."),
+    card("Antigravity toplu başlangıç komutu",
+      h("small", {}, "Remote (antigravity-cloud-v4)"), copyBox(REMOTE_CMD),
+      h("small", {}, "Windows Desktop (antigravity-desktop-v4)"), copyBox(DESKTOP_CMD),
+      note("Bu panel Antigravity'yi başlatmaz. Komutu Antigravity'de kendin çalıştırırsın, aynı komut yarım kalan işi de sürdürür."),
       d.batches.length ? h("ul", { class: "lines" }, d.batches.map((b) => h("li", {}, h("span", {}, h("b", {}, `${num(b.jobs)} işlik toplu iş`), h("small", {}, when(b.created_at), ` · kalan ${num(b.jobs_left)} · ${num(b.resumed)} kez sürdürüldü`)), badge(b.state)))) : empty("Henüz toplu iş yok.")),
     h("div", { class: "motors" }, d.motors.map((m) => h("section", { class: "card motor" },
       h("div", { class: "head" }, h("h2", {}, label(m.motor), h("small", {}, m.motor)), badge(m.effective)),
