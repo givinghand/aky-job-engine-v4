@@ -271,3 +271,30 @@ def test_fx_cross_currency_salary_screening():
         "BELOW_SALARY_FLOOR"
         not in score("Project Controls Manager", tr_ok, "Istanbul, Türkiye", "hybrid", salary=floors, fx=fx).rejected
     )
+
+
+def test_competitive_salary_expectation_range_and_floor():
+    from aky_job_engine.pipelines.channels import FxSnapshot, competitive_salary_expectation
+
+    fx = FxSnapshot(base="USD", date="2027-01-01", source="ECB/frankfurter.app", rates={"USD": 1.0, "EUR": 0.9})
+    # Synthetic example floor only.
+    floor = "Minimum 2500 USD/month net"
+
+    # 4,000 - 6,000 EUR/month gross -> upper 6,000 - 7.5% of 2,000 (150) = 5,850 EUR/month gross.
+    res = competitive_salary_expectation("Compensation: 4,000 - 6,000 EUR per month gross.", floor, fx=fx)
+    assert res is not None
+    assert res["target"] == 5850
+    assert res["formatted"] == "5,850 EUR / monthly (gross)"
+
+    # Annual range rounds cleanly to nearest 500.
+    ann = competitive_salary_expectation("Salary: 60,000 - 80,000 EUR per year gross.", floor, fx=fx)
+    assert ann is not None
+    assert ann["target"] == 78500
+    assert ann["formatted"] == "78,500 EUR / annual (gross)"
+
+    # Comparable net range strictly below floor returns None.
+    assert competitive_salary_expectation("Salary: 1,500 - 2,000 USD per month net.", floor, fx=fx) is None
+
+    # Single salary (no range) or unstated salary returns None.
+    assert competitive_salary_expectation("Salary: 5,000 EUR per month gross.", floor, fx=fx) is None
+    assert competitive_salary_expectation("Competitive compensation package.", floor, fx=fx) is None

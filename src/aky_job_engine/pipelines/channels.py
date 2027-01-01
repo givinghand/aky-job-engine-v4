@@ -141,8 +141,9 @@ _SALARY_FLOOR_RE = re.compile(
     re.I,
 )
 _POSTED_SALARY_RE = re.compile(
-    r"(?:[\$€£₺]\s*\d[\d.,]*(?:\s*[kK])?|\d[\d.,]*(?:\s*[kK])?\s*(?:usd|eur|gbp|try|tl|aed|sar)\b)"
-    r"(?:\s*(?:-|–|to)\s*(?:[\$€£₺]\s*)?\d[\d.,]*(?:\s*[kK])?(?:\s*(?:usd|eur|gbp|try|tl|aed|sar)\b)?)?",
+    r"(?:[\$€£₺]\s*\d[\d.,]*(?:\s*[kK])?(?:\s*(?:-|–|to)\s*(?:[\$€£₺]\s*)?\d[\d.,]*(?:\s*[kK])?)?"
+    r"|\d[\d.,]*(?:\s*[kK])?(?:\s*(?:usd|eur|gbp|try|tl|aed|sar)\b)?\s*(?:-|–|to)\s*\d[\d.,]*(?:\s*[kK])?\s*(?:usd|eur|gbp|try|tl|aed|sar)\b"
+    r"|\d[\d.,]*(?:\s*[kK])?\s*(?:usd|eur|gbp|try|tl|aed|sar)\b)",
     re.I,
 )
 
@@ -309,6 +310,96 @@ def posting_salary_below_floor(text: str, candidate_answer: str | None, fx: FxSn
         if best_upper_monthly is None or upper_monthly > best_upper_monthly:
             best_upper_monthly = upper_monthly
     return best_upper_monthly is not None and best_upper_monthly < floor_monthly
+
+
+def _round_salary(amount: float, period: str) -> int:
+    step = 500 if period == "annual" else 50
+    return int(round(amount / step) * step)
+
+
+def competitive_salary_expectation(
+    text: str,
+    candidate_answer: str | None,
+    fx: FxSnapshot | None = None,
+    discount: float = 0.075,
+) -> dict[str, Any] | None:
+    """Compute a competitive expectation slightly below a posting's stated upper bound (5-10% of range width).
+
+    Derived strictly from an explicit salary range in the public job posting. Returns None when no explicit range
+    with currency and period is stated, or when the resulting target would fall below a comparable candidate floor.
+    """
+    if not text:
+        return None
+    floor = parse_salary_floor(candidate_answer)
+    best: dict[str, Any] | None = None
+    for m in _POSTED_SALARY_RE.finditer(text):
+        snippet = m.group(0)
+        around = text[max(0, m.start() - 60) : min(len(text), m.end() + 60)]
+        cur_match = re.search(r"([\$€£₺]|\b(?:usd|eur|gbp|try|tl|aed|sar)\b)", snippet, re.I)
+        if not cur_match:
+            continue
+        currency = _SALARY_CURRENCIES.get(cur_match.group(1).lower())
+        period = _period_from(around)
+        if not currency or not period:
+            continue
+        nums = [
+            val
+            for raw in re.findall(r"\d[\d.,]*(?:\s*[kK])?", snippet)
+            if (val := _parse_amount(raw)) is not None and val > 0
+        ]
+        if len(nums) < 2:
+            continue
+        low, high = min(nums), max(nums)
+        if high <= low:
+            continue
+        basis = _basis_from(around)
+        target = _round_salary(high - (high - low) * discount, period)
+        # Never propose a target below the candidate's country-scoped minimum floor when basis and FX are comparable.
+        if floor:
+            floor_amount, floor_currency, floor_period, floor_basis = floor
+            if basis == floor_basis:
+                floor_monthly = floor_amount / 12.0 if floor_period == "annual" else floor_amount
+                target_in_floor_cur = (
+                    float(target)
+                    if currency == floor_currency
+                    else (fx.convert(float(target), currency, floor_currency) if fx else None)
+                )
+                if target_in_floor_cur is not None:
+                    target_monthly = target_in_floor_cur / 12.0 if period == "annual" else target_in_floor_cur
+                    if target_monthly < floor_monthly:
+                        # Lift to floor if the posting's upper bound itself meets the floor; otherwise reject range.
+                        high_in_floor_cur = (
+                            float(high)
+                            if currency == floor_currency
+                            else (fx.convert(float(high), currency, floor_currency) if fx else None)
+                        )
+                        if high_in_floor_cur is None:
+                            continue
+                        high_monthly = high_in_floor_cur / 12.0 if period == "annual" else high_in_floor_cur
+                        if high_monthly < floor_monthly:
+                            continue
+                        floor_in_posting_cur = (
+                            floor_monthly
+                            if currency == floor_currency
+                            else (fx.convert(floor_monthly, floor_currency, currency) if fx else None)
+                        )
+                        if floor_in_posting_cur is not None:
+                            lifted = floor_in_posting_cur * (12.0 if period == "annual" else 1.0)
+                            target = min(int(high), max(target, _round_salary(lifted, period)))
+        label_basis = f" ({basis})" if basis else ""
+        formatted = f"{target:,} {currency} / {period}{label_basis}"
+        candidate = {
+            "target": target,
+            "currency": currency,
+            "period": period,
+            "basis": basis or "unspecified",
+            "range_low": int(low),
+            "range_high": int(high),
+            "formatted": formatted,
+        }
+        if best is None or candidate["target"] > best["target"]:
+            best = candidate
+    return best
 
 
 def resolve_answer(conn: Conn, key: str, *, country: str | None = None, role_family: str | None = None) -> str | None:

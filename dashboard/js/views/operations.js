@@ -21,8 +21,8 @@ export default {
         { head: "Platform", cell: (r) => r.platform }, { head: "Durum", cell: (r) => badge(r.status) }, { head: "Ne oluyor", cell: (r) => TROUBLE[r.level] ?? "" },
         { head: "Bekleyen", num: true, cell: (r) => num(r.waiting) }, { head: "Son başarılı", cell: (r) => when(r.last_ok_at) },
         { head: "Son hata", cell: (r) => (r.last_error ? [label(r.last_error), ", ", when(r.last_error_at)] : "Yok") },
-        { head: "Son kontrol", cell: (r) => when(r.checked_at) }, { head: "Yeniden deneme", cell: (r) => when(r.retry_at) },
-      ], d.platforms ?? []), note("Hiç kontrol edilmemiş platformun durumu doğrulanmış sayılmaz.")),
+        { head: "Son kontrol", cell: (r) => when(r.checked_at) }, { head: "Sonraki izinli zaman", cell: (r) => when(r.retry_at) },
+      ], d.platforms ?? []), note("Hiç kontrol edilmemiş platformun durumu doğrulanmış sayılmaz. Bekleme (cooldown) süresindeki platform diğer kanalları durdurmaz.")),
       card("Operatör durumları (Remote ve Desktop)", table([
         { head: "Operatör", cell: (r) => r.operator_id }, { head: "Ortam", cell: (r) => label(r.runtime) }, { head: "Kip", cell: (r) => badge(r.mode) },
         { head: "Son toplu iş", cell: (r) => when(r.last_batch_at) }, { head: "Açık iş", num: true, cell: (r) => num(r.open_batches) },

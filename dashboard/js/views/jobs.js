@@ -57,6 +57,7 @@ export const job = {
       card("Başvuru", d.applications.length ? d.applications.map((a) => h("div", { class: "block" }, h("p", { class: "tags" }, world(a.world), badge(a.state)),
         facts(["Kanal", label(a.channel)], ["Kanal nedeni", label(a.reason)],
           d.salary_expectation?.value && ["Maaş beklentisi", `${d.salary_expectation.value} (${d.salary_expectation.scope})`],
+          s?.parts?.salary_target && ["İlan aralığı hedefi", s.parts.salary_target],
           s?.parts?.fx_date && ["Kur referansı", `${s.parts.fx_date} · ${s.parts.fx_source ?? "ECB"}`],
           a.submitted_at && ["Gönderim", when(a.submitted_at)], a.confirmed_by && ["Doğrulama", label(a.confirmed_by)], ["Son değişiklik", when(a.updated_at)]))) : empty("Bu ilan için başvuru kaydı yok."),
         (d.errors.length > 0 || wall) && [h("h3", {}, "Son hata veya engel"), d.errors.length ? h("p", {}, label(d.errors[0].last_error), ", ", when(d.errors[0].at)) : h("p", {}, label(wall.reason))]),
