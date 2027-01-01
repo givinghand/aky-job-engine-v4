@@ -14,8 +14,9 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-10"
+VERSION = "rules-11"
 AUTHORIZATION = "work_authorization_outside_turkiye"
+SALARY = "salary_expectation"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
 
 _PREFERRED_CLAUSE = re.compile(
@@ -148,9 +149,10 @@ def score(
     location: str,
     workplace: str | None,
     authorization: Callable[..., str | None] | None = None,
+    salary: Callable[..., str | None] | None = None,
 ) -> Score:
-    """`authorization` looks the candidate's work-permit answer up by country (private file and central answer bank)."""
-    from .channels import interpret_work_authorization
+    """`authorization` and `salary` look candidate answers up by country (private file and central answer bank)."""
+    from .channels import interpret_work_authorization, posting_salary_below_floor
 
     s = Score(family=family_of(title), country=region_of(location))
     out = prefilter(title)
@@ -182,6 +184,9 @@ def score(
     no_visa = bool(_cfg("no_sponsorship").search(text)) and not _cfg("sponsorship").search(text)
     if no_visa and s.country not in (None, "TR") and auth_status != "AUTHORIZED":
         s.rejected.append("NO_WORK_AUTHORIZATION_PATH")
+    salary_answer = salary(s.country) if salary else data("approved_answer_bank").get(SALARY)
+    if posting_salary_below_floor(text, salary_answer):
+        s.rejected.append("BELOW_SALARY_FLOOR")
     if _has_hard_match(_cfg("language_requirement"), f"{title}\n{text}"):
         s.flags.append("LANGUAGE_REQUIREMENT")
     # A mandatory degree in another field is asked for and civil or construction is never named: a person decides.
@@ -246,7 +251,7 @@ def run(conn: Conn) -> dict[str, int]:
            and not exists (select 1 from audit_log a where a.entity_type = 'job_postings' and a.entity_id = j.id::text and a.event_code = 'MANUAL_OVERRIDE')""",
         (version(),),
     )
-    # A new or changed answer judges the foreign postings again; a person's own decision still stays.
+    # A new or changed work-authorization or salary answer re-scores affected postings; a person's own decision still stays.
     conn.execute(
         """update job_postings j set status = 'NORMALIZED' where status in ('SHORTLISTED','REVIEW_REQUIRED','FILTERED_OUT')
            and exists (select 1 from job_scores s where s.job_id = j.id and s.model_version = %(v)s
@@ -266,8 +271,9 @@ def run(conn: Conn) -> dict[str, int]:
 
     now = version()
     authorization = answer_lookup(conn, AUTHORIZATION)
+    salary = answer_lookup(conn, SALARY)
     for j in rows:
-        s = score(j["title"], j["description"] or "", j["location"], j["workplace_type"], authorization)
+        s = score(j["title"], j["description"] or "", j["location"], j["workplace_type"], authorization, salary)
         if j["possible_duplicate_of"]:
             s.flags.append("POSSIBLE_DUPLICATE")
         reasons = s.rejected or (["LOW_SCORE"] if s.status == "FILTERED_OUT" else [])

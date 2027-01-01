@@ -52,6 +52,16 @@ export function actions(d, api) {
           field("Kapsam (isteğe bağlı: default, country:TR, country:EU, country:ME)", h("input", { name: "scope", value: "default", maxlength: 48 })),
         ] })], "Eksik standart cevap yok."),
       missing.length > 0 && note("Kaydettiğin cevap panelde bir daha gösterilmez ve operatöre yalnız adı gider.")),
+    card("Ülke veya rol kapsamlı cevap ekle / güncelle",
+      step(api, { action: "answer_question", args: {}, button: "Kapsamı kaydet", question: "Seçilen ülke/rol kapsamındaki aday cevabı merkezi cevap bankasına kaydedilsin mi?",
+        fields: [
+          field("Cevap anahtarı", h("select", { name: "key", required: true },
+            ["salary_expectation", "work_authorization_outside_turkiye", "visa_sponsorship_needed", "relocation", "notice_period"]
+              .map((k) => h("option", { value: k }, label(k))))),
+          field("Ülke / rol kapsamı", h("input", { name: "scope", value: "country:TR", required: true, maxlength: 48, placeholder: "country:TR, country:EU, country:UK, country:ME" })),
+          field("Kapsamlı cevap", h("textarea", { name: "answer", required: true, maxlength: 2000, rows: 2 })),
+        ] }),
+      note("Genel (default) cevaptan ayrı olarak Türkiye (country:TR) veya bölge bazlı maaş / çalışma izni politikalarını buradan kaydedebilirsin.")),
     card("Gerçek operasyon engelleri", list(readiness, (r) => [h("b", {}, label(r.motor)),
       h("small", {}, r.ready ? "Hazır" : r.blockers.map(label).join(" · ")), h("small", {}, ["Son kontrol: ", when(r.at)])], "Henüz kontrol edilmedi. Bu durumda hiçbir motor gerçek gönderime hazır sayılmaz."),
       note("Hazır olmayan motor gerçek gönderim yapmaz; diğer motorlar etkilenmez. Platform oturumunun operatörde kalıcı olduğu doğrulanmış değildir.")),
