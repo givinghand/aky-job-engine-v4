@@ -84,11 +84,14 @@ def test_the_check_passes_and_leaves_nothing(side, project):
     out = dashboard.check(conn, http)
     assert out["failed"] == [] and out["other_accounts"] == 0
     assert {"cv_link", "profile_link_refused", "backups_link_refused", "signup_refused", "revoked_refused", "signed_out_refused",
-            "anonymous_owner_refused", "owner_list", "unconfirmed_action_refused", "revoked_owner_refused"} <= set(out)  # fmt: skip
+            "anonymous_owner_refused", "owner_list", "unconfirmed_action_refused", "confirmed_action", "confirmed_action_took_effect", "same_request_done_once", "revoked_owner_refused"} <= set(out)  # fmt: skip
     assert "@" not in json.dumps(out)
     with project.admin() as c:
         assert c.execute("select count(*) as n from auth.users").fetchone()["n"] == 1
         assert c.execute("select count(*) as n from aky.dashboard_users").fetchone()["n"] == 1
+        assert c.execute("select count(*) as n from aky.owner_actions").fetchone()["n"] == 0
+        left = "select count(*) as n from aky.platform_health_worlds where platform like 'company:panel-check%'"
+        assert c.execute(left).fetchone()["n"] == 0
 
 
 def test_the_check_notices_an_open_door(side, project):

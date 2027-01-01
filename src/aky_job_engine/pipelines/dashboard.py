@@ -112,10 +112,31 @@ def revoke(conn: Conn) -> dict[str, Any]:
     return {"revoked": n}
 
 
-def _owner(project: Project, action: str, token: str = "") -> httpx.Response:  # nosec B107
-    return project.browser(
-        "POST", "/rest/v1/rpc/aky_owner", {"p_action": action, "p_args": {}, "p_request": None}, token
-    )
+def _owner(
+    project: Project, action: str, token: str = "", args: dict[str, Any] | None = None, request: str | None = None
+) -> httpx.Response:  # nosec B107
+    body = {"p_action": action, "p_args": args or {}, "p_request": request}
+    return project.browser("POST", "/rest/v1/rpc/aky_owner", body, token)
+
+
+def _confirmed_action(conn: Conn, project: Project, token: str, expect: Callable[..., None]) -> None:
+    """One real intervention through the panel's function, on an invented platform that is removed afterwards."""
+    name, request = f"company:panel-check-{secrets.token_hex(6)}.example.com", str(uuid.uuid4())
+    paused = "select status from platform_health where platform = %s"
+    conn.execute("insert into platform_health_worlds (platform, status) values (%s, 'AUTH_REQUIRED')", (name,))
+    conn.commit()
+    try:
+        args = {"platform": name, "confirm": True}
+        first = _owner(project, "platform_ready", token, args, request)
+        expect("confirmed_action", first.status_code == 200, first.status_code)
+        expect("confirmed_action_took_effect", scalar(conn, paused, (name,)) == "HEALTHY")
+        again = _owner(project, "platform_ready", token, args, request)
+        expect("same_request_done_once", again.status_code == 200 and again.content == first.content, again.status_code)
+    finally:
+        conn.rollback()
+        conn.execute("delete from owner_actions where request_id = %s", (request,))
+        conn.execute("delete from platform_health_worlds where platform = %s", (name,))
+        conn.commit()
 
 
 def check(conn: Conn, project: Project) -> dict[str, Any]:
@@ -216,11 +237,12 @@ def _signed_in(
 ) -> None:
     answers = {v: view(v, token).status_code for v in VIEWS}
     expect("invited_reads_views", set(answers.values()) == {200}, [k for k, v in answers.items() if v != 200])
-    # Nothing is written here: one read of the intervention list, and one action that lacks the confirmation.
+    # One read of the intervention list, one action that lacks the confirmation, and one confirmed action on invented data.
     r = _owner(project, "list", token)
     expect("owner_list", r.status_code == 200, r.status_code)
     r = _owner(project, "requeue", token)
     expect("unconfirmed_action_refused", r.status_code == 400, r.status_code)
+    _confirmed_action(conn, project, token, expect)
 
     def sign(path: str) -> int:
         return project.browser("POST", f"/storage/v1/object/sign/{BUCKET}/{path}", {"expiresIn": 60}, token).status_code
