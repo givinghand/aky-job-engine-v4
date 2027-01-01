@@ -15,7 +15,7 @@ Durumlar: `DONE`, `TESTED_DRY_RUN`, `LIVE_VERIFIED`, `BLOCKED_BY_USER`, `BLOCKED
 | Adzuna, Hunter | BLOCKED_BY_USER | Anahtar yok |
 | kariyer.net ve LinkedIn uyarı e-postaları | BLOCKED_BY_USER | Ayrıştırıcı yapay örnekle test edildi. 1 Ocak 2027: son 30 günde gelen 3 kariyer.net e-postasında ilan bağlantısı yok (bilgilendirme), LinkedIn uyarısı yok |
 | Filtre, puanlama, arama alanı | TESTED_DRY_RUN | `rules-10`: zorunlu/tercih ayrımı, anlamlı ve ülke bağlamlı çalışma izni değerlendirmesi, `tests/unit/test_classify.py` |
-| Merkezi çalışma ayarları, panelden LIVE onayı, pilot sınırı | TESTED_DRY_RUN | 0023, `config/operations.yaml`, `tests/integration/test_operating_settings.py`, `tests/dashboard/test_owner.py`; kurulu sistemde LIVE onayı verilmedi |
+| Merkezi çalışma ayarları, panelden LIVE onayı, pilot sınırı | TESTED_DRY_RUN | 0023, `config/operations.yaml`, `tests/integration/test_operating_settings.py`, `tests/dashboard/test_owner.py`; kurulu sistemde `operations` ve `live-readiness` [koşusu](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53145348788), LIVE onayı verilmedi |
 | İlana özel CV ve ön yazı | TESTED_DRY_RUN | [docs/CV_RULES.md](docs/CV_RULES.md) |
 | Otomatik portal başvurusu | BLOCKED_BY_PROVIDER | Adaya açık gönderim API'si olan portal yok, [matris](docs/PROVIDER_MATRIX.md) |
 | E-postayla başvuru, firma e-postası | TESTED_DRY_RUN | Gmail Sent doğrulama ve mutabakatı eklendi (`tests/integration/test_live_pilot_activation.py`), rutin sahip e-posta bildirimleri varsayılan kapalı, `CV_CLEANUP_DELETE=false`; gerçek gönderim yapılmadı |
