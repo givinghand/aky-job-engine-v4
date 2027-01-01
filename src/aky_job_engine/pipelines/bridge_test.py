@@ -442,10 +442,10 @@ def run_chain(
         ).fetchone()
         conn.commit()
         results["engine scored it as eligible"] = "PASS" if row and row["status"] == "SHORTLISTED" else "FAIL"
-        if row and row["status"] == "SHORTLISTED":
-            job = int(row["id"])
+        job = int(row["id"]) if row else None  # closed at the end, whatever the score said
+        if row and job and row["status"] == "SHORTLISTED":
             seen.append(state())
-            asked = expect("documents asked", "OK", lambda: agent.request_documents([int(row["id"])])) or {}
+            asked = expect("documents asked", "OK", lambda: agent.request_documents([job])) or {}
             results["request queued"] = (
                 "PASS" if [i["result"] for i in asked.get("items", [])] == ["QUEUED"] else "FAIL"
             )
