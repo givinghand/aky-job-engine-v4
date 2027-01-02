@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from typing import Any
 
 from ..models import Line
@@ -279,39 +280,68 @@ def short(lines: list[Line]) -> str:
     return plain([*lines[:3], *lines[-2:]])
 
 
+MECHANICAL = (
+    "the role as you describe it turns on",
+    "this is the part of my record that answers it most directly",
+    "further experience supports the same work",
+    "on the technical side, my systems are as follows",
+)
+# the weights of the letter's score; they add up to 100
+WEIGHTS = {"posting": 25, "evidence": 25, "language": 20, "target": 15, "structure": 10, "length": 5}
+
+
 def quality(letter: str, company: str, title: str, req: Requirements, language: str, posting: str) -> dict[str, Any]:
-    """AKY's own measure of a letter against its posting, out of 100. It is not an employer's or an ATS's score."""
+    """AKY's own measure of a letter against its posting, out of 100. It is not an employer's or an ATS's score, and no
+    measure of how well it reads to a person."""
     low = letter.lower()
     turkish = compose.is_turkish(posting)
+    top = req.matched[:6]
     wanted = [*req.matched, *req.gaps]
     said = [k for k in wanted if re.search(SKILLS[k][0], letter, re.I) or SKILLS[k][1].lower() in low]
-    top = req.matched[:6]
-    duties = round(25 * sum(k in said for k in top) / len(top)) if top else 15
-    bank = compose.facts().values()
+    said += [k for k in wanted if k not in said and TR_LABEL.get(k, "\0").lower() in low]
+    bank = [f for f in compose.facts().values() if f["type"] in ("bullet", "impact")]
     tr = turkish_facts() if language == "tr" else {}
-    used = sum(
-        (tr.get(key_of(f["text"]), "\0") if language == "tr" else compose.sentence(f)) in letter
-        for f in bank
-        if f["type"] in ("bullet", "impact")
-    )
-    evidence = round(25 * min(used, 5) / 5)
-    skills = round(20 * sum(k in said for k in wanted) / len(wanted)) if wanted else 12
-    terms = round(15 * min(1.0, len(said) / max(1, min(len(wanted), 6)))) if wanted else 9
+    used = [
+        s for f in bank if (s := tr.get(key_of(f["text"]), "\0") if language == "tr" else compose.sentence(f)) in letter
+    ]
+    paragraphs = [x.strip() for x in letter.split("\n\n") if x.strip()]
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\s+", letter) if x.strip()]
+    openers = Counter(x.split()[0] for x in sentences)
+    long = sum(len(x.split()) > 40 for x in sentences)
+    mechanical = sum(x in low for x in MECHANICAL)
+    alike = sum(max(0, n - 4) for n in openers.values())
     words = len(letter.split())
-    own = 4 * (company.lower() in low) + 3 * (title.lower() in low) + 3 * (LOW <= words <= HIGH)
-    language_points = 5 if (language == "tr") == turkish else 0
+    wrong_language = (language == "tr") != turkish
+    parts = {
+        # the posting's requirements the letter answers; what the record cannot show counts against it
+        "posting": round(25 * sum(k in said for k in top) / len(top) * (1 - 0.4 * len(req.gaps) / len(wanted)))
+        if top
+        else 10,
+        # verified experience, and how much of it is concrete (a number or a named tool)
+        "evidence": 3 * min(len(used), 5) + 2 * min(sum(bool(re.search(r"\d|P6|SAP|BIM", x)) for x in used), 5),
+        "language": 0 if wrong_language else max(0, 20 - 5 * mechanical - 2 * long - 2 * alike),
+        "target": 5 * (company.lower() in low) + 5 * (title.lower() in low) + 5 * (low.count(company.lower()) > 1),
+        "structure": 2 * min(5, len(paragraphs) - 1),
+        "length": 5 if LOW <= words <= HIGH else 0,
+    }
+    score = sum(parts.values())
+    # a gate: none of these is made up for by the rest
+    if wrong_language or mechanical or len(used) < 3:
+        score = min(score, 60)
     reasons = []
     if req.gaps:
         reasons.append("Profilde kanıtı olmayan beklentiler: " + ", ".join(SKILLS[k][1] for k in req.gaps))
-    if used < 5:
-        reasons.append(f"Metinde yalnız {used} doğrulanmış deneyim cümlesi var")
+    if len(used) < 5:
+        reasons.append(f"Metinde yalnız {len(used)} doğrulanmış deneyim cümlesi var")
     if not LOW <= words <= HIGH:
         reasons.append(f"Uzunluk {words} kelime (hedef {LOW}-{HIGH})")
-    if not language_points:
+    if wrong_language and turkish:
         reasons.append("İlan Türkçe; Türkçe deneyim cümleleri profilde yok, metin İngilizce")
     if not top:
         reasons.append("İlan metninde tanınan beklenti az")
-    return {"score": duties + evidence + skills + terms + own + language_points, "words": words, "reasons": reasons}
+    if alike:
+        reasons.append("Cümle başlangıçları tekrar ediyor")
+    return {"score": score, "parts": parts, "words": words, "reasons": reasons}
 
 
 def checked(lines: list[Line], company: str, title: str) -> list[str]:
