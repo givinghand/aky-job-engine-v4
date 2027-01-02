@@ -19,8 +19,10 @@ from typing import Any
 from ..adapters.storage import Storage
 from ..database import Conn, audit, one, scalar
 from ..log import error_code
+from ..models import Line
 from ..settings import Settings
-from . import manual, profile, tailor, validate
+from . import compose, letters, manual, profile, tailor, validate
+from .requirements import extract
 
 
 class PackError(RuntimeError):
@@ -57,7 +59,14 @@ def make_again(s: Settings, store: Storage, v: dict[str, Any]) -> tuple[str, tai
     with _profile(store, given.get("profile_version", "")):
         if v["master_sha256"] and validate.master_hash() != v["master_sha256"]:
             raise PackError("OTHER_V18_TEXT")
-        pack = tailor.render(s, given["title"], given["company"], given["text"], given["family"])
+        letter = [Line(text, ids) for text, ids in given.get("letter") or []] or None
+        pack = tailor.render(s, given["title"], given["company"], given["text"], given["family"], letter)
+        if not letter and pack.content_hash != v["content_hash"]:  # made with the detailed letter, not written down
+            title, text = given["title"], given["text"]
+            letter = letters.compose_letter(
+                given["company"], compose.target_title(title), given["family"], extract(title, text), text
+            )[0]
+            pack = tailor.render(s, title, given["company"], text, given["family"], letter)
     if pack.content_hash != v["content_hash"]:
         raise PackError("RULES_CHANGED_SINCE")
     pdfs = ("cv_pdf", "cover_letter_pdf")  # a DOCX carries the time it was written

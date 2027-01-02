@@ -26,8 +26,9 @@ from ..state.idempotency import side_effect
 from ..state.transitions import transition
 from . import outreach
 
-DRAFT_FROM = 80  # score from which a posting gets a targeted draft
-PER_RUN = 15
+DRAFT_FROM = 75  # every suitable posting gets a draft
+SEND_FROM = 80  # a mail still leaves only for the strong ones: the owner's approval was given for these
+PER_RUN = 60
 SENDS_PER_DAY = 5
 POSITIONS_PER_COMPANY_PER_WEEK = 2
 UNWANTED = re.compile(
@@ -136,7 +137,7 @@ def blockers(conn: Conn, s: Settings, row: dict[str, Any]) -> list[str]:
         out.append("NEEDS_APPROVAL")
     if row["confirmation_source"] not in ("USER_CONFIRMED", "PORTAL_ID", "PORTAL_EMAIL"):
         out.append("NOT_ELIGIBLE")
-    if row["total_score"] < DRAFT_FROM or row["refused"]:
+    if row["total_score"] < SEND_FROM or row["refused"]:
         out.append("NOT_ELIGIBLE")
     if row["verification_status"] != "VERIFIED" or row["contact_company_id"] != row["company_id"]:
         out.append("NO_VERIFIED_CONTACT")

@@ -12,12 +12,12 @@ import os
 import re
 from datetime import datetime
 from typing import Any
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from ..adapters.gmail import Gmail, Submission
 from ..database import Conn, one, scalar
 from ..log import error_code, log
+from ..net import SourceError, safe_link
 from ..security.policy import stopped
 from ..settings import Settings
 from ..state.idempotency import DefiniteFailure
@@ -27,7 +27,6 @@ SCHEMA = "aky.discovery.v1"
 MAX_BYTES = 5_000_000
 MAX_JOBS = 500
 PER_CALL = 25
-PLATFORMS = ("linkedin.com", "kariyer.net")  # where the assistant searches
 PANEL = "https://givinghand.github.io/aky-job-engine-v4/#/basvuru"
 ATTACHMENT = re.compile(r"AKY_DISCOVERY_\d{4}-\d{2}-\d{2}\.json", re.I)
 ISTANBUL = ZoneInfo("Europe/Istanbul")
@@ -61,15 +60,15 @@ def parse(raw: str) -> dict[str, Any]:
 
 
 def _allowed(job: Any) -> bool:
+    """A posting needs a public https address, on a board, an applicant system or a company's own site."""
     if not isinstance(job, dict):
         return False
     for key in ("url", "source_url"):
         try:
-            parts = urlsplit(str(job.get(key) or ""))
-            host = parts.hostname or ""
-        except ValueError:
+            safe_link(str(job.get(key) or ""))
+        except (ValueError, SourceError):
             continue
-        if parts.scheme == "https" and any(host == p or host.endswith("." + p) for p in PLATFORMS):
+        if str(job.get(key)).startswith("https://"):
             return True
     return False
 
@@ -181,8 +180,27 @@ def notify(conn: Conn, s: Settings, mail: Gmail, now: datetime | None = None) ->
         """select count(*) filter (where first_seen_at > now() - interval '24 hours') as fresh from assisted_jobs()
            where documents_ready and application_status = 'NOT_APPLIED'""",
     )
+    made = one(
+        conn,
+        """select count(*) as cvs, count(letter_text) as letters from cv_variants
+           where passed and created_at > now() - interval '24 hours'""",
+    )
+    kinds = conn.execute(
+        """select coalesce(j.category, '') as category, count(*) as n from assisted_jobs() a join job_postings j on j.id = a.job_id
+           where a.documents_ready and a.application_status = 'NOT_APPLIED' group by 1 order by 2 desc"""
+    ).fetchall()
+    names = {
+        "CONTROLS_OFFICE": "Proje kontrol ve teknik ofis",
+        "COMMERCIAL_CONTRACTS": "Ticari ve sözleşme",
+        "PROJECT_ENGINEERING": "Proje ve mühendislik yönetimi",
+        "CONSULTANCY_TECHNICAL": "Danışmanlık ve diğer teknik",
+    }
+    spread = "\n".join(f"- {names.get(k['category'], 'Diğer')}: {k['n']}" for k in kinds)
+    failed = scalar(conn, "select count(*) from work_queue where work_type = 'tailor' and state = 'DEAD'")
+    trouble = f"\n\nDikkat: {failed} ilanın CV'si üretilemedi, panelde 'Hazırlanıyor' altında." if failed else ""
     body = (
-        f"{jobs} ilan başvuruya hazır, {got['fresh']} tanesi son 24 saatte geldi.\n\n{PANEL}\n\n"
+        f"{jobs} ilan başvuruya hazır, {got['fresh']} tanesi son 24 saatte geldi.\n"
+        f"Son 24 saatte {made['cvs']} yeni CV ve {made['letters']} ön yazı hazırlandı.\n\n{spread}{trouble}\n\n{PANEL}\n\n"
         "Liste panelde. Hiçbir başvuru veya firma e-postası kendiliğinden gönderilmez."
     )
     state = "SENT"

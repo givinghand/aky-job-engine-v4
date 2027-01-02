@@ -88,7 +88,7 @@ def test_a_mail_is_imported_once_and_unknown_sources_are_left_out(conn):
     )
     data = batch(
         long,
-        posting("https://evil.example.com/job/1"),
+        posting("http://evil.example.com/job/1"),
         posting("https://www.kariyer.net/is-ilani/ornek-planlama-4000999", full_text="", description_complete=False),
         posting("https://www.linkedin.com/jobs/view/4000000778", closing_at="2020-01-01"),
     )

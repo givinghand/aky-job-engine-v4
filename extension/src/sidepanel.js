@@ -169,6 +169,24 @@ function renderBundle(bundle) {
         ),
       );
     }
+    if (documents.cover_letter_text) {
+      items.push(
+        el("div", { class: "item-box" },
+          el("div", { class: "row between" },
+            el("strong", {}, "Ön yazı metni"),
+            el("button", {
+              type: "button",
+              class: "ghost",
+              onclick: async () => {
+                await navigator.clipboard.writeText(documents.cover_letter_text);
+                setStatus("fill-status", "Ön yazı kopyalandı.");
+              },
+            }, "Ön Yazıyı Kopyala"),
+          ),
+          el("pre", {}, documents.cover_letter_text),
+        ),
+      );
+    }
     docsBox.replaceChildren(...(items.length ? items : [el("p", { class: "muted" }, "İndirilebilir belge bağlantısı yok.")]));
   }
 

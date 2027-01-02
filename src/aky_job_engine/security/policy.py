@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..database import Conn, scalar
-from ..settings import Settings, limit
+from ..settings import Settings, config, limit
 
 
 @dataclass(frozen=True)
@@ -79,6 +79,17 @@ def can_submit(conn: Conn, s: Settings, app: dict[str, Any], support_class: str)
             )
             if today >= min(cap, limit("applications_per_day", "applications_per_day")):
                 reasons.append("DAILY_LIMIT")
+        # Documents are prepared for every posting; the share per company bounds only what the engine sends itself.
+        if (
+            scalar(
+                conn,
+                """select count(*) from applications a join applications me on me.id = %s where a.company_id = me.company_id
+               and a.job_id <> me.job_id and not a.dry_run and a.submitted_at > now() - interval '30 days'""",
+                (app["id"],),
+            )
+            >= config("send_limits")["applications_per_company_per_30_days"]
+        ):
+            reasons.append("COMPANY_LIMIT")
     return Decision(not reasons, tuple(reasons))
 
 
@@ -138,6 +149,4 @@ def can_send(conn: Conn, s: Settings, row: dict[str, Any]) -> Decision:
 
 
 def limit_float(name: str) -> float:
-    from ..settings import config
-
     return float(config("send_limits")[name])

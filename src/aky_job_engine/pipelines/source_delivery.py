@@ -77,3 +77,21 @@ def receive_answers(conn: Conn, store: Storage, sealed: str) -> dict[str, Any]:
     conn.commit()
     store.delete(KEY)
     return {"saved": sorted(f"{key}@{scope}" for key, _, scope in rows)}
+
+
+LETTER_TR = "letter/tr.json"
+
+
+def receive_letter_tr(store: Storage, sealed: str) -> dict[str, int]:
+    """The Turkish sentences of the candidate's facts, sealed the same way. Returns counts, never a sentence."""
+    from . import compose, letters
+
+    try:
+        given = json.loads(_open(store, sealed))["facts"]
+        clean = {str(k): str(v).strip() for k, v in given.items() if 0 < len(str(v).strip()) <= 600}
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        raise ValueError("SENTENCES_NOT_READABLE") from None
+    bank = {letters.key_of(f["text"]) for f in compose.facts().values() if f["type"] in ("bullet", "impact")}
+    store.put(LETTER_TR, json.dumps({"facts": clean}, ensure_ascii=False).encode(), "application/json")
+    store.delete(KEY)
+    return {"sentences": len(clean), "matched": len(bank & set(clean)), "facts": len(bank)}

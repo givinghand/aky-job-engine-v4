@@ -1,5 +1,5 @@
 applications_per_day: 3
-applications_per_company_per_30_days: 3   # the best three postings of one company; `shortlist` by hand goes past this
+applications_per_company_per_30_days: 3   # what the engine may submit itself; documents are prepared for every posting
 outreach_per_day: 1
 outreach_per_company_per_30_days: 1       # one person per company
 followups_per_thread: 1

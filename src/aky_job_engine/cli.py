@@ -168,7 +168,7 @@ def _discover(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, An
 def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import Gmail, configured
     from .adapters.storage import storage
-    from .pipelines import channels, digest, manual, packs, readiness, reconcile, submit
+    from .pipelines import channels, digest, enrich, manual, packs, readiness, reconcile, submit
     from .state import motors
 
     work = _work(conn, s, a)
@@ -178,6 +178,7 @@ def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any
     for m in ("scoring", "cv"):
         out[m] = motors.run(conn, s, m, work[m])
     out["cv_recovery"] = packs.recover(conn, s, storage(s))
+    out["letters"] = enrich.run(conn, s, storage(s))
     if os.environ.get("AKY_ASSISTED") == "true" and out["cv"].get(
         "cv_built"
     ):  # company research and drafts follow at once
@@ -189,7 +190,7 @@ def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any
         and conn.execute(
             "select 1 from work_queue where work_type = 'tailor' and state = 'PENDING' and run_after <= now() limit 1"
         ).fetchone()
-    ):
+    ) or (out["letters"]["letters"] and out["letters"]["letters_waiting"]):
         conn.execute("select request_run('process')")
         conn.commit()
     out["hand_out"] = submit.hand_out(conn, s)
@@ -368,6 +369,13 @@ def _answers_upload(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[s
 
     sealed = Path(a.path).read_text(encoding="utf-8")
     return source_delivery.receive_answers(conn, storage(s), sealed)
+
+
+def _letter_upload(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.storage import storage
+    from .pipelines import source_delivery
+
+    return source_delivery.receive_letter_tr(storage(s), Path(a.path).read_text(encoding="utf-8"))
 
 
 def _source_upload(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -736,6 +744,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("source-key", _source_key)
     cmd("source-upload", _source_upload).add_argument("path")
     cmd("answers-upload", _answers_upload).add_argument("path")
+    cmd("letter-upload", _letter_upload).add_argument("path")
     cmd("operations", _operations)
     cmd("survey", _survey).add_argument("--limit", type=int, default=0)
     c = cmd("export-files", _files)
