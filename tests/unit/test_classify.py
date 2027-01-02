@@ -309,3 +309,8 @@ def test_a_quantity_title_with_commercial_duties_is_judged_by_the_duties():
     assert score(
         "Quantity Surveyor", body + " Quantity take-offs and bills of quantities, take-offs daily.", "Istanbul", None
     ).rejected
+
+
+def test_a_missing_text_is_neither_a_high_match_nor_a_rejection():
+    got = score("Project Manager", "", "Berlin, Germany", None)
+    assert got.status == "REVIEW_REQUIRED" and got.total <= 70
