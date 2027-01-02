@@ -7,15 +7,22 @@ go into the private bucket, and the panel reads the same rows for its owner.
 from __future__ import annotations
 
 import json
+import re
+import time
 from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
 
 from ..adapters.storage import Storage
 from ..database import Conn, audit, scalar
 from . import backup, classify, discover, facts
 
 JOBS_FILE = "reports/jobs_audit.json"
+DUPLICATES_FILE = "reports/possible_duplicates.json"
+NEVER_ASKED = re.compile(r"(^|\.)(linkedin|kariyer|indeed|glassdoor)\.|(^|\.)(localhost|internal|local)$|^[0-9.]+$")
 PROBE = 1939  # the posting the owner reported as eliminated
 
 
@@ -40,6 +47,66 @@ def _scores(conn: Conn) -> dict[str, Any]:
         if s.status != "FILTERED_OUT":
             bands[f"{s.total // 10 * 10}+"] += 1
     return {"transitions": dict(moves), "open_score_bands": dict(bands), "rejection_reasons": dict(rejected)}
+
+
+def consistency(conn: Conn) -> dict[str, int]:
+    """Where the stored fields of an open posting disagree with what its own title or place line says. Counts only:
+    it finds contradictions and gaps, it is not a reading of the text by a person."""
+    rows = conn.execute(
+        """select title, location, level, country_code, work_area, work_model, description from job_postings
+           where duplicate_of is null and status in ('SHORTLISTED','REVIEW_REQUIRED')"""
+    ).fetchall()
+    out: Counter[str] = Counter(checked=len(rows))
+    for r in rows:
+        title, where, text = facts.plain(r["title"]), r["location"] or "", facts.plain(r["description"] or "")
+        out["manager_title_other_rank"] += bool(re.search(r"manag|mudur", title)) and r["level"] not in (
+            "MANAGER", "SENIOR_MANAGER", "DIRECTOR", "EXECUTIVE", "LEAD_CHIEF")  # fmt: skip
+        out["place_named_no_country"] += bool(where.strip()) and r["country_code"] is None
+        out["several_places"] += len({code for code, p in facts.PLACES.items() if re.search(p, facts.plain(where))}) > 1
+        out["hybrid_in_text_not_in_field"] += r["work_model"] != "HYBRID" and bool(
+            re.search(r"hybrid (work|role|position|model)|hibrit calisma", text)
+        )
+        out["area_other"] += r["work_area"] == "OTHER"
+    return dict(out)
+
+
+def check_links(conn: Conn, client: httpx.Client | None = None, pause: float = 1.0) -> dict[str, Any]:
+    """Opens the link of every open suitable posting once. 404 and 410 mean gone; a refusal, a wall or an error means
+    unknown, never gone. Platforms that do not want automated visits are not asked at all."""
+    rows = conn.execute(
+        """select id, url, coalesce(last_seen > now() - interval '48 hours', false) and source_id not in ('manual:owner') as listed
+           from job_postings where duplicate_of is null and status in ('SHORTLISTED','REVIEW_REQUIRED') order by id"""
+    ).fetchall()
+    conn.commit()
+    web = client or httpx.Client(
+        timeout=20, follow_redirects=True, max_redirects=5, headers={"User-Agent": "job-engine/0.1"}
+    )
+    last: dict[str, float] = {}
+    counts: Counter[str] = Counter()
+    for r in rows:
+        host = (urlsplit(r["url"]).hostname or "").lower()
+        state, why = "UNKNOWN", "NOT_ASKED"
+        if r["url"].startswith("https://") and "." in host and not NEVER_ASKED.search(host):
+            time.sleep(max(0.0, pause - (time.monotonic() - last.get(host, 0.0))))
+            try:
+                with web.stream("GET", r["url"]) as got:
+                    why = f"HTTP_{got.status_code}"
+                    state = "GONE" if got.status_code in (404, 410) else "OK" if got.status_code == 200 else "UNKNOWN"
+            except httpx.HTTPError:
+                why = "NETWORK"
+            last[host] = time.monotonic()
+        counts[f"{state}:{why}"] += 1
+        conn.execute(
+            "update job_postings set link_status = %s, link_checked_at = now() where id = %s", (state, r["id"])
+        )
+        # gone, and the source does not list it any more: closed. A source that still lists it wins over one 404.
+        if state == "GONE" and not r["listed"]:
+            conn.execute("update job_postings set status = 'CLOSED' where id = %s", (r["id"],))
+            discover.end_applications(conn, r["id"])
+            audit(conn, "job_postings", r["id"], "CLOSED_LINK_GONE")
+            counts["closed"] += 1
+        conn.commit()
+    return {"checked": len(rows), "results": dict(counts)}
 
 
 def _count(conn: Conn, sql: str) -> dict[str, int]:
@@ -67,6 +134,9 @@ def report(conn: Conn, store: Storage) -> dict[str, Any]:
         "application/json",
     )
 
+    review = conn.execute("select * from possible_duplicates()").fetchall()
+    store.put(DUPLICATES_FILE, json.dumps(review, ensure_ascii=False).encode(), "application/json")
+
     def spread(key: str) -> dict[str, int]:
         return dict(Counter(str(r.get(key)) for r in rows).most_common())
 
@@ -77,12 +147,9 @@ def report(conn: Conn, store: Storage) -> dict[str, Any]:
         "marked_duplicate": scalar(conn, "select count(*) from job_postings where duplicate_of is not null"),
         "simulation": scalar(conn, "select purge_simulation(false)"),
         "certain_duplicates": {k: v for k, v in scalar(conn, "select merge_duplicates(false)").items() if k != "ids"},
-        "possible_duplicates": scalar(
-            conn,
-            """select coalesce(sum(n), 0)::int from (select count(*) as n from job_postings
-               where duplicate_of is null and status not in ('CLOSED','DUPLICATE') and not test_url(url)
-               group by company_id, plain_title(title), plain_title(location) having count(*) > 1) x""",
-        ),
+        "possible_duplicates": {"groups": len({r["job_id"] for r in review}), "extra_postings": len(review)},
+        "links_open": dict(Counter(str(r["link_status"]) for r in open_).most_common()),
+        "consistency_open": consistency(conn),
         "status": spread("status"),
         "work_area": spread("work_area"),
         "open_postings": {

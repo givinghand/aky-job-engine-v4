@@ -481,6 +481,8 @@ def _data_check(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, 
     from .adapters.storage import storage
     from .pipelines import datacheck
 
+    if a.command == "link-check":
+        return datacheck.check_links(conn)
     store = storage(s)
     return datacheck.clean(conn, store) if a.command == "data-clean" else datacheck.report(conn, store)
 
@@ -809,6 +811,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("counters", _counters)
     cmd("data-audit", _data_check)
     cmd("data-clean", _data_check)
+    cmd("link-check", _data_check)
     cmd("live-readiness", _live_readiness)
     cmd("safeguards-check", _safeguards_check)
     c = cmd("dashboard", _dashboard)

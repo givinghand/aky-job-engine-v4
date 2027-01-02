@@ -76,3 +76,37 @@ def test_clean_up_removes_tests_and_simulation_and_keeps_real_postings(conn, set
     assert db.scalar(conn, "select count(*) from job_postings") == real
     conn.commit()
     assert datacheck.keep_clean(conn, store) == {}
+
+
+def test_a_link_is_gone_only_on_404_and_a_platform_is_never_asked(conn, settings):
+    import httpx
+
+    demo.collect(conn)
+    classify.run(conn)
+    ids = [
+        r["id"] for r in conn.execute("select id from job_postings where status = 'SHORTLISTED' order by id limit 4")
+    ]
+    urls = [
+        "https://a.employer.io/gone",
+        "https://b.employer.io/wall",
+        "https://www.linkedin.com/jobs/view/1",
+        "https://c.employer.io/ok",
+    ]
+    for i, url in zip(ids, urls, strict=True):
+        conn.execute("update job_postings set url = %s where id = %s", (url, i))
+    conn.execute("update job_postings set last_seen = now() - interval '9 days' where id = %s", (ids[0],))
+    conn.commit()
+    asked = []
+
+    def answer(request):
+        asked.append(request.url.host)
+        return httpx.Response({"/gone": 404, "/wall": 403}.get(request.url.path, 200))
+
+    got = datacheck.check_links(conn, httpx.Client(transport=httpx.MockTransport(answer)), pause=0)
+    rows = {
+        r["id"]: r for r in conn.execute("select id, status, link_status from job_postings where id = any(%s)", (ids,))
+    }
+    assert [rows[i]["link_status"] for i in ids] == ["GONE", "UNKNOWN", "UNKNOWN", "OK"]
+    assert rows[ids[0]]["status"] == "CLOSED" and rows[ids[1]]["status"] == "SHORTLISTED"
+    assert "www.linkedin.com" not in asked and got["results"]["closed"] == 1
+    assert datacheck.report(conn, storage(settings))["consistency_open"]["checked"] > 0
