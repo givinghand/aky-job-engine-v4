@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from ..database import Conn
 from . import enrich
 
-VERSION = "facts-2"
+VERSION = "facts-3"
 
 
 def plain(text: str) -> str:
@@ -209,6 +209,28 @@ UNITS = {"minute": 0.0007, "dakika": 0.0007, "hour": 1 / 24, "saat": 1 / 24, "da
          "month": 30.4, "ay": 30.4, "year": 365.0, "yil": 365.0}  # fmt: skip
 
 
+# Said about the job itself, not a word that happens to occur ("hybrid cloud", "remote sites").
+TEXT_MODELS = (
+    (
+        "HYBRID",
+        r"hybrid (work|working|role|position|model|arrangement|schedule|setup)|(work|working) (in a )?hybrid|hibrit (calisma|model)",
+    ),
+    (
+        "REMOTE",
+        r"(fully|100%) remote|remote[- ](position|role|working arrangement)|(position|role) is remote|uzaktan calisma",
+    ),
+)
+
+
+def work_model(workplace: str | None, location: str, title: str, text: str) -> str | None:
+    """The source's own field or the title and place line first; the text only where they say nothing."""
+    said = enrich.work_model(workplace, location, title)
+    if said:
+        return said
+    body = plain(text)
+    return next((name for name, p in TEXT_MODELS if re.search(p, body)), None)
+
+
 def published(raw: str, observed: datetime) -> tuple[datetime | None, str]:
     """A posting's own wording of its age. A date is exact to the day, "4 months ago" only roughly; else unknown."""
     text = plain(raw).strip()
@@ -253,7 +275,7 @@ def run(conn: Conn) -> dict[str, int]:
         values.append(
             (area, tags, industries(r["company"], title, text), level(title), country, city,
              employment(title, r["workplace_type"], text), enrich.side(where),
-             enrich.work_model(r["workplace_type"], where, title), VERSION, r["id"])
+             work_model(r["workplace_type"], where, title, text), VERSION, r["id"])
         )  # fmt: skip
     with conn.cursor() as cur:
         cur.executemany(

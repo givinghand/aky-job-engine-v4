@@ -79,3 +79,4 @@ Not verified: the daily notice mail on the hosted project, the extension against
 
 - LIVE_VERIFIED 2027-01-02: `data-clean` on the hosted database after a sealed backup ([run](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53297218333)) and a second audit after re-scoring ([run](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53299724705)): no test or simulated record left, 2,463 real postings.
 - Not verified: category, country and rank of single postings were not read one by one, links were not opened, 52 possible duplicates are left unmerged. The panel's `jobs_audit.json` download is not built here.
+- LIVE_VERIFIED 2027-01-02: `link-check` opened the links of 218 open postings ([run](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53302625632)): 202 answered, 3 gone (410), 13 unknown. Possible duplicates: 52 postings in 21 groups, in `reports/possible_duplicates.json` of the private bucket.

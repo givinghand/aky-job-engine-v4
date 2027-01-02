@@ -18,6 +18,9 @@ def test_facts_read_what_is_there_and_guess_nothing():
     assert facts.place("Doha, Qatar") == ("QA", "Doha")
     assert facts.place("Austin, TX") == ("US", None)
     assert facts.place("Remote") == (None, None)
+    assert facts.work_model(None, "London", "Planner", "We offer a hybrid working model.") == "HYBRID"
+    assert facts.work_model("onsite", "London", "Planner", "hybrid working") == "ONSITE"
+    assert facts.work_model(None, "London", "Engineer", "hybrid cloud at remote sites") is None
     assert facts.place("Reno, Nevada") == ("US", None)
     assert facts.level("Project Planner") == "SPECIALIST"
     assert facts.level("Planlama Şefi") == "LEAD_CHIEF"
