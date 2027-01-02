@@ -134,6 +134,14 @@ export async function checkedFile(jobId, path, sha256) {
   return { name: path.split("/").pop(), bytes };
 }
 
+// A function that a database has not got yet is not an error: the panel shows what it can without it.
+async function newer(name, args) {
+  try { return await withSession("POST", `/rest/v1/rpc/${name}`, args); } catch (e) { if (e.status === 404) return null; throw e; }
+}
+// The cleaned fields of every posting, and the text and current documents of one.
+export const facts = () => newer("aky_job_facts", {});
+export const posting = (id) => newer("aky_posting", { p_job: Number(id) });
+
 // The list of the day; {notify} switches the one daily notice.
 export const daily = (args = {}) => withSession("POST", "/rest/v1/rpc/aky_daily", { p_args: args });
 
