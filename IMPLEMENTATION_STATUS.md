@@ -74,3 +74,8 @@ Not verified: the daily notice mail on the hosted project, the extension against
 - Detailed cover letter with an internal quality score (`pipelines/letters.py`), category and seniority (`pipelines/enrich.py`), owner editing, panel page `#/basvuru` with filters and horizontal tables. Migration 0029.
 - Turkish letters need the owner's Turkish sentences (`letter-upload`, sealed like `answers-upload`); without them a Turkish posting gets an English letter and the score says so.
 - Tested with the example profile and a local stand-in of the hosted project. Not yet verified on the hosted engine.
+
+## Posting data, facts and clean-up (migration 0031, rules-15)
+
+- LIVE_VERIFIED 2027-01-02: `data-clean` on the hosted database after a sealed backup ([run](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53297218333)) and a second audit after re-scoring ([run](https://github.com/givinghand/aky-job-engine-v4/actions/runs/53299724705)): no test or simulated record left, 2,463 real postings.
+- Not verified: category, country and rank of single postings were not read one by one, links were not opened, 52 possible duplicates are left unmerged. The panel's `jobs_audit.json` download is not built here.
