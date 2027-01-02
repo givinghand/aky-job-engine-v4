@@ -263,6 +263,8 @@ def test_the_letter_of_an_application_that_went_out_cannot_be_changed(portal):
         """select a.job_id from applications a join cv_variants v on v.job_id = a.job_id and v.passed
         where not a.dry_run and a.state = 'APPLIED_CONFIRMED' limit 1"""
     ).fetchone()["job_id"]
+    conn.execute("update cv_variants set letter_text = 'Sent wording' where job_id = %s", (job,))
+    conn.commit()
     page = start()
     page.goto(f"{url}#/ilan/{job}")
     ready(page)
