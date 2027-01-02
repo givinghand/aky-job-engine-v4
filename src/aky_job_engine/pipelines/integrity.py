@@ -19,7 +19,7 @@ from ..adapters.storage import Storage
 from ..database import Conn
 from ..settings import Settings
 from . import compose, cv_score, validate
-from .letters import MECHANICAL, quality
+from .letters import MECHANICAL, place_of, quality
 from .requirements import extract
 
 REPORT = "reports/document_integrity_audit.json"
@@ -64,6 +64,7 @@ def _why(found: dict[str, list[tuple[int, str]]], seen: dict[int, dict[str, Any]
                 "jobs": [j for j, _ in group],
                 "same_title_shown": len({r["shown"] for r in rows}) == 1,
                 "same_location": len({r["location"] for r in rows}) == 1,
+                "places_named": len({place_of(r["location"]) for r in rows} - {""}),
                 "same_requirements": len({r["wanted"] for r in rows}) == 1,
                 "posting_likeness": round(
                     min(

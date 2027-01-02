@@ -109,6 +109,7 @@ def test_two_postings_of_one_kind_of_work_do_not_get_one_letter():
     two, _ = letters.compose_letter("Acme", "Project Controls Manager", "PROJECT_CONTROLS_PMO", req, base, "Leeds, UK")
     assert "in Doha, Qatar" in letters.plain(one) and letters.plain(one) != letters.plain(two)
     assert letters.place_of("London; Paris") == letters.place_of("Remote") == ""
+    assert letters.place_of("Riyadh, Saudi Arabia (On-site)") == "Riyadh, Saudi Arabia"
     facts = [
         {"fact_id": "a", "text": "Recorded subcontractor variations", "tags": []},
         {"fact_id": "b", "text": "Led the tunnel commissioning team", "tags": []},
