@@ -73,3 +73,4 @@ class CvDoc:
     links: dict[str, str]
     footer: str
     cover_focus: list[list[str]]
+    role_note: list[Line] = field(default_factory=list)  # written for this posting, above the V18 summary

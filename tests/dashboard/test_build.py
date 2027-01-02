@@ -72,4 +72,6 @@ def test_the_panel_writes_through_one_narrow_function_only():
     paths = set(re.findall(r"[\"`](/(?:auth|rest|storage)/v1/[\w/$-]*)", text))
     assert paths == {"/auth/v1/token", "/auth/v1/verify", "/auth/v1/user", "/auth/v1/logout",
                      "/rest/v1/rpc/aky_dashboard", "/rest/v1/rpc/aky_owner", "/rest/v1/rpc/aky_assistant", "/rest/v1/rpc/aky_daily", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
-    assert "fetch(" not in text.replace("fetch(SUPABASE_URL + path", "").replace("fetch(e.request)", "")
+    assert "fetch(" not in text.replace("fetch(SUPABASE_URL + path", "").replace("fetch(e.request)", "").replace(
+        "fetch(url, { cache", ""
+    )

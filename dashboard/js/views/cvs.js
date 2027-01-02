@@ -4,23 +4,28 @@ import { label } from "../labels.js";
 
 const LIMIT = 1_000_000_000; // Supabase Free: 1 GB of files
 
-// The links are made only on request and end by themselves after two minutes.
+// Each file is fetched and checked against its recorded fingerprint before it is saved.
 function opener(p, api) {
-  const there = p.files.filter((f) => f.there), box = h("div", { class: "files" });
+  if (p.quarantined) return empty("Bu paket karantinada: yerine yenisi hazırlanıyor.");
+  const there = p.files.filter((f) => f.there && f.path.endsWith(".pdf"));
   if (!there.length) return empty(p.delete_state === "DELETED" ? "Dosyalar silindi. Manual operation içindeki cv-restore ile yeniden üretilebilir." : "Dosyalar depoda yok.");
-  const start = h("button", { class: "plain", onclick: async () => {
-    start.disabled = true;
+  const say = h("small", { class: "error", role: "alert" });
+  return h("div", { class: "files" }, there.map((f) => h("button", { class: "plain", type: "button", onclick: async (e) => {
+    const b = e.target;
+    b.disabled = true;
     try {
-      const links = await Promise.all(there.map(async (f) => [f, await api.fileLink(f.path)]));
-      box.replaceChildren(...links.map(([f, url]) => h("a", { class: "plain", href: url, target: "_blank", rel: "noopener noreferrer" }, `${label(f.kind)}, ${size(f.bytes)}`)), h("small", {}, "Bağlantılar 2 dakika geçerlidir."));
-      setTimeout(() => { start.disabled = false; box.replaceChildren(start); }, 110_000);
-    } catch (e) {
-      start.disabled = false;
-      box.replaceChildren(start, h("small", { class: "error" }, e.code === "OFFLINE" ? "Bağlantı yok." : "Bağlantı oluşturulamadı."));
-    }
-  } }, "Belgeleri aç");
-  box.append(start);
-  return box;
+      const got = await api.checkedFile(p.job_id, f.path, f.sha256);
+      const a = h("a", {});
+      a.setAttribute("href", URL.createObjectURL(new Blob([got.bytes], { type: "application/pdf" })));
+      a.setAttribute("download", got.name);
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      say.textContent = "";
+    } catch (x) { say.textContent = x.code === "OFFLINE" ? "Bağlantı yok." : `Bu belge doğrulanamadı (${x.code ?? "HATA"}).`; }
+    b.disabled = false;
+  } }, `${label(f.kind)}, ${size(f.bytes)}`)), say);
 }
 
 export const packCard = (p, api, title = true) => h("article", { class: "block" },

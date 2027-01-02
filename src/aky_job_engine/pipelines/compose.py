@@ -8,6 +8,7 @@ from typing import Any
 
 from ..models import CvDoc, Line, Role
 from ..settings import Settings, config, data
+from . import strategy
 from .requirements import SKILLS, Requirements
 
 FAMILY_TAGS = {
@@ -30,8 +31,76 @@ def relevance(fact: dict[str, Any], req: Requirements, family: str) -> float:
     )
 
 
-def _ranked(items: list[dict[str, Any]], req: Requirements, family: str) -> list[dict[str, Any]]:
-    return sorted(items, key=lambda f: (-relevance(f, req, family), f["fact_id"]))
+def track_weight(fact: dict[str, Any], track: strategy.Track | None) -> float:
+    """The first tag of a track counts most."""
+    if not track:
+        return 0.0
+    tags = set(fact["tags"])
+    return float(sum(len(track.tags) - i for i, t in enumerate(track.tags) if t in tags))
+
+
+def _ranked(
+    items: list[dict[str, Any]], req: Requirements, family: str, track: strategy.Track | None = None
+) -> list[dict[str, Any]]:
+    return sorted(items, key=lambda f: (-relevance(f, req, family) - 2 * track_weight(f, track), f["fact_id"]))
+
+
+# The CV's bullets start with a past tense verb; those read as a first person sentence with "I" in front.
+_VERB = re.compile(r"^(?:[A-Z][a-z]+ed|Led|Built|Ran|Kept|Wrote|Oversaw|Drove|Set)\b")
+
+
+def sentence(fact: dict[str, Any]) -> str:
+    """One fact as a first person sentence, in English."""
+    if fact.get("letter"):
+        return str(fact["letter"])
+    text, employer = str(fact["text"]).strip(), fact.get("employer")
+    at = employer if employer and employer not in text else None
+    if _VERB.match(text):
+        low = text[:1].lower() + text[1:]
+        return f"At {at} I {low}" if at else f"I {low}"
+    head = str(fact.get("heading") or "").strip()
+    lead = " at ".join(x for x in (head, at) if x)
+    return f"{lead}: {text}" if lead else text
+
+
+TOOLS = (
+    ("p6", "Primavera P6", "Oracle Primavera P6"),
+    ("msproject", "MS Project", "Microsoft Project"),
+    ("powerbi", "Power BI", "Power BI"),
+    ("reporting", "Power BI", "Power BI"),
+    ("sap", "SAP ERP", "SAP ERP"),
+    ("bim", "Revit", "Revit"),
+    ("bim", "Navisworks", "Navisworks"),
+    ("procore", "Procore", "Procore"),
+)
+
+
+def tools_for(req: Requirements) -> list[str]:
+    """Tools of the CV's own systems line that the posting asks about, most asked first."""
+    have = data("career_profile")["systems"][1].lower()
+    out: list[str] = []
+    for key in req.matched:
+        out += [name for k, name, seen in TOOLS if k == key and seen.lower() in have and name not in out]
+    return out[:4]
+
+
+def role_note(req: Requirements, family: str, track: strategy.Track, count: int = 2) -> list[Line]:
+    """The part of the summary written for this posting: the facts of the record closest to it, and its tools."""
+    pool = [f for f in facts().values() if f["type"] in ("bullet", "impact")]
+    picked: list[dict[str, Any]] = []
+    for f in _ranked(pool, req, family, track):
+        if len(picked) == count:
+            break
+        if all(f.get("employer") != g.get("employer") for g in picked):
+            picked.append(f)
+    if not picked:
+        return []
+    said = " ".join(sentence(f) for f in picked)
+    out = [Line(f"Closest record for this {track.name_en} role: {said}", [f["fact_id"] for f in picked])]
+    tools = tools_for(req)
+    if tools:
+        out.append(Line(f"Tools this posting names that I use: {', '.join(tools)}.", ["tools"]))
+    return out
 
 
 def _line(f: dict[str, Any], text: str | None = None) -> Line:
@@ -108,17 +177,24 @@ def missing_terms(title: str, text: str) -> tuple[dict[int, list[str]], list[str
 def cv(family: str, req: Requirements, s: Settings, title: str, text: str = "") -> CvDoc:
     """V18 word for word. Only order changes, and the posting's title and missing terms are added on top."""
     p, bank, style = data("career_profile"), facts(), data("writing")
+    track = strategy.detect(title, text)
     grouped, alone = missing_terms(title, text)
     names = list(p["competencies"])
     lead = names[style["lead_group"][family]]
-    order = [lead, *(n for n in names if n != lead)]
-    impacts = _ranked([f for f in bank.values() if f["type"] == "impact"], req, family)
+    patterns = [SKILLS[k][0] for k in req.matched]
+
+    def asked(item: str) -> int:
+        return sum(bool(re.search(p, item, re.I)) for p in patterns)
+
+    # what the posting asks about comes first: the groups, and the items inside each group
+    order = sorted(names, key=lambda n: (-sum(asked(i) for i in p["competencies"][n]), n != lead, names.index(n)))
+    impacts = _ranked([f for f in bank.values() if f["type"] == "impact"], req, family, track)
     roles = [
         Role(
             r["title"],
             r["dates"],
             r["line"],
-            [_line(f) for f in _ranked([f for f in bank.values() if f.get("role") == r["id"]], req, family)],
+            [_line(f) for f in _ranked([f for f in bank.values() if f.get("role") == r["id"]], req, family, track)],
         )
         for r in p["roles"]
     ]
@@ -142,7 +218,7 @@ def cv(family: str, req: Requirements, s: Settings, title: str, text: str = "") 
         headline=p["headline"],
         contact=contact,
         summary=p["summary"],
-        competencies=[(n, list(p["competencies"][n])) for n in order],
+        competencies=[(n, sorted(p["competencies"][n], key=lambda i: -asked(i))) for n in order],
         added={names[i]: terms for i, terms in grouped.items()},
         focus_terms=alone,
         impacts=[_line(f) for f in impacts],
@@ -155,6 +231,7 @@ def cv(family: str, req: Requirements, s: Settings, title: str, text: str = "") 
         links=dict(p["initiative_links"]),
         footer=p["footer"],
         cover_focus=rows,
+        role_note=role_note(req, family, track),
     )
 
 

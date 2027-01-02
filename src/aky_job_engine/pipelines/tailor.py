@@ -6,7 +6,6 @@ import os
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 from ..adapters import documents as docs
@@ -22,7 +21,7 @@ from . import compose, letters, validate
 from .classify import FULL_TEXT, version
 from .requirements import SKILLS, extract
 
-TEMPLATE = "v18-master-1"
+TEMPLATE = "v18-role-2"
 PDF, DOCX = "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
@@ -57,14 +56,15 @@ def seed_facts(conn: Conn) -> int:
     return len(rows)
 
 
-def file_stem(company: str, title: str) -> str:
-    """[Name]_[Company]_[Title]_[year], plain letters so that every portal accepts it."""
+def file_stem(company: str, title: str, job_id: int) -> str:
+    """[Name]_[Company]_[Title]_J[posting], plain letters so that every portal accepts it. The posting number keeps
+    two postings with the same company and title apart."""
 
     def part(text: str, size: int) -> str:
         plain = unicodedata.normalize("NFKD", text.replace("ı", "i")).encode("ascii", "ignore").decode()
         return re.sub(r"[^A-Za-z0-9]+", "_", plain)[:size].strip("_") or "Application"
 
-    return f"{data('writing')['file_name']}_{part(company, 40)}_{part(title, 60)}_{datetime.now(UTC).year}"
+    return f"{data('writing')['file_name']}_{part(company, 40)}_{part(title, 60)}_J{job_id}"
 
 
 def _input_hash(job: dict[str, Any], s: Settings) -> str:
@@ -102,10 +102,16 @@ def render(s: Settings, title: str, company: str, text: str, family: str, letter
     report = validate.document(doc, letter, title, text, company)
     want = validate.flat(doc)
     # V18 stays complete, so a long set of posting terms is made to fit by a slightly smaller size, down to 9.5 pt.
-    for size, squeeze in ((10, 1.0), (9.8, 0.98), (9.5, 0.96)):
-        pdf = docs.cv_pdf(doc, size, squeeze)
-        if "TOO_MANY_PAGES" not in docs.check_pdf(pdf, want, policy["cv_max_pages"]):
+    while True:
+        for size, squeeze in ((10, 1.0), (9.8, 0.98), (9.5, 0.96)):
+            pdf = docs.cv_pdf(doc, size, squeeze)
+            fits = "TOO_MANY_PAGES" not in docs.check_pdf(pdf, want, policy["cv_max_pages"])
+            if fits:
+                break
+        if fits or not doc.role_note:
             break
+        doc.role_note = doc.role_note[:-1]  # the page limit wins over the added lines
+        want = validate.flat(doc)
     words = len(" ".join(want).split())
     added = [t for terms in doc.added.values() for t in terms]
     l_pdf, c_docx, l_docx = docs.letter_pdf(doc, letter), docs.cv_docx(doc), docs.letter_docx(doc, letter)
@@ -113,6 +119,11 @@ def render(s: Settings, title: str, company: str, text: str, family: str, letter
     errors += [f"LETTER_{e}" for e in docs.check_pdf(l_pdf, [x.text for x in letter], 1)]
     if not {u for _, u in doc.contact if u} <= docs.links(pdf):
         errors.append("LINK_LOST")
+    target = compose.target_title(title)
+    if not docs.names(pdf, [target]):
+        errors.append("CV_WRONG_TARGET")
+    if not docs.names(l_pdf, [company, target]):
+        errors.append("LETTER_WRONG_TARGET")
     if not s.dry_run and not (s.candidate_email and s.candidate_phone):
         errors.append("CONTACT_DETAILS_MISSING")
     report |= {
@@ -125,7 +136,7 @@ def render(s: Settings, title: str, company: str, text: str, family: str, letter
         "terms_without_experience": doc.focus_terms,
         "keyword_coverage": round(len(req.matched) / max(1, len(req.matched) + len(req.gaps)), 3),
     }
-    lines = [*doc.impacts, *(b for r in doc.roles for b in r.bullets), *letter]
+    lines = [*doc.role_note, *doc.impacts, *(b for r in doc.roles for b in r.bullets), *letter]
     files = {
         "cv_pdf": (pdf, PDF),
         "cv_docx": (c_docx, DOCX),
@@ -190,12 +201,11 @@ def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[
         letter = None
     pack = render(s, title, job["company"], text, family, letter)
     number = scalar(conn, "select coalesce(max(version), 0) + 1 from cv_variants where job_id = %s", (job["id"],))
-    name_part = data("writing")["file_name"]
-    stem = file_stem(job["company"], compose.target_title(title))
+    stem = file_stem(job["company"], compose.target_title(title), job["id"])
     paths = {}
     for kind in pack.files:
         name, ext = kind.rsplit("_", 1)
-        shown = stem if name == "cv" else stem.replace(name_part, f"{name_part}_Cover_Letter", 1)
+        shown = f"{stem}_CV" if name == "cv" else f"{stem}_Cover_Letter"
         paths[kind] = f"jobs/{job['id']}/v{number}/{shown}.{ext}"
     given = {
         "title": title,
@@ -228,6 +238,12 @@ def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[
         ),
     )
     keep_files(conn, store, row["id"], paths, pack)
+    # the owner's own wording of the letter stays with the posting; its file is made from it in this same run
+    conn.execute(
+        """update cv_variants set letter_edited = (select o.letter_edited from cv_variants o where o.job_id = %(j)s
+               and o.id <> %(i)s and o.letter_edited is not null order by o.version desc limit 1) where id = %(i)s""",
+        {"j": job["id"], "i": row["id"]},
+    )
     audit(
         conn, "cv_variants", row["id"], "CV_BUILT", {"passed": pack.report["passed"], "errors": pack.report["errors"]}
     )
@@ -239,7 +255,7 @@ def reopen_stale(conn: Conn, dry_run: bool) -> int:
     rows = conn.execute(
         """select a.id, a.job_id from applications a join job_postings j on j.id = a.job_id join cv_variants v on v.id = a.cv_variant_id
            where a.dry_run = %s and a.state in ('MANUAL_ONLY','DOCUMENTS_READY','WAITING_USER_ANSWER') and j.status = 'SHORTLISTED'
-             and (v.job_revision <> j.revision or v.file_hashes = '{}')
+             and (v.job_revision <> j.revision or v.file_hashes = '{}' or v.quarantined_at is not null)
              and not exists (select 1 from job_leases l where l.job_id = j.id and l.dry_run = a.dry_run and l.state in ('ACTIVE','UNCERTAIN'))""",
         (dry_run,),
     ).fetchall()

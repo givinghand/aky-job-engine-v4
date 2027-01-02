@@ -14,7 +14,7 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-12"
+VERSION = "rules-13"
 AUTHORIZATION = "work_authorization_outside_turkiye"
 SALARY = "salary_expectation"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
@@ -132,10 +132,8 @@ class Score:
             "LANGUAGE_REQUIREMENT",
             "UNKNOWN_LOCATION",
             "NEEDS_JD",
-            "WORK_AUTHORIZATION_UNCLEAR",
             "LICENCE_REQUIRED",
             "POSSIBLE_DUPLICATE",
-            "NO_SPONSORSHIP_STATED",
             "OTHER_DISCIPLINE",
         }
         if self.total < policy["min_job_fit_score"] or blocking & set(self.flags):
@@ -182,9 +180,12 @@ def score(
         answer = authorization(s.country) if authorization else data("approved_answer_bank")[AUTHORIZATION]
         auth_status = interpret_work_authorization(answer)
 
-    no_visa = bool(_cfg("no_sponsorship").search(text)) and not _cfg("sponsorship").search(text)
-    if no_visa and s.country not in (None, "TR") and auth_status != "AUTHORIZED":
-        s.rejected.append("NO_WORK_AUTHORIZATION_PATH")
+    # Owner's rule: work permit, visa, citizenship, sponsorship and relocation never reject, never lower a score and
+    # never hold a posting back. What the posting says is only shown.
+    stated_no = bool(_cfg("no_sponsorship").search(text))
+    unsaid_na = s.country == "NA" and auth_status != "AUTHORIZED"  # shown, never counted
+    if s.country not in (None, "TR") and (stated_no or unsaid_na) and not _cfg("sponsorship").search(text):
+        s.flags.append("NO_SPONSORSHIP_STATED")
     salary_answer = salary(s.country) if salary else data("approved_answer_bank").get(SALARY)
     if posting_salary_below_floor(text, salary_answer, fx=fx):
         s.rejected.append("BELOW_SALARY_FLOOR")
@@ -225,9 +226,6 @@ def score(
         s.flags.append("WORK_AUTHORIZATION_QUESTION")
         if auth_status == "UNKNOWN":
             s.flags.append("WORK_AUTHORIZATION_UNCLEAR")
-        if auth_status != "AUTHORIZED" and s.country == "NA" and not _cfg("sponsorship").search(text):
-            # North American employers rarely sponsor: without a stated path or existing authorization, flag it.
-            s.flags.append("NO_SPONSORSHIP_STATED")
     years = [int(y) for y in re.findall(r"\b(\d{1,2})\s?\+?\s?(?:-\s?\d{1,2}\s?)?years", text, re.I) if int(y) <= 30]
     need = max(years, default=5)
     senior = 10 if need <= 8 else 7 if need <= 10 else 3 if need < 15 else 1

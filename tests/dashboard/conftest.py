@@ -94,6 +94,9 @@ class Project:
         return {"access_token": t, "refresh_token": "r" + t, "expires_in": self.ttl}
 
 
+STUB_PDF = b"%PDF-1.4 stub %%EOF"
+
+
 def handler(p: Project) -> type:
     class Api(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):  # type: ignore[no-untyped-def]
@@ -114,7 +117,14 @@ def handler(p: Project) -> type:
         def do_PUT(self) -> None:
             self.do_POST()
 
-        def do_GET(self) -> None:  # a table through the Data API: its schema is not exposed
+        def do_GET(self) -> None:  # a signed link, or a table through the Data API: its schema is not exposed
+            if self.path.startswith("/storage/v1/object/sign/"):
+                self.send_response(200)
+                for k, v in (("access-control-allow-origin", "*"), ("content-type", "application/pdf"), ("content-length", str(len(STUB_PDF)))):  # fmt: skip
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(STUB_PDF)
+                return
             self.answer(406, {"code": "PGRST106"})
 
         def do_DELETE(self) -> None:

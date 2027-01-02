@@ -85,7 +85,7 @@ def master_errors(doc: CvDoc) -> list[str]:
         list(getattr(doc, k)) != p[k] for k in ("credentials", "systems", "languages", "initiative")
     ):
         errors.append("CREDENTIALS_CHANGED")
-    if dict(doc.competencies) != p["competencies"]:
+    if {k: sorted(v) for k, v in doc.competencies} != {k: sorted(v) for k, v in p["competencies"].items()}:
         errors.append("COMPETENCIES_CHANGED")
     if sorted(t for row in doc.cover_focus for t in row) != sorted(t for row in p["cover_focus"] for t in row):
         errors.append("COVER_CHANGED")
@@ -120,6 +120,9 @@ def added_errors(doc: CvDoc, title: str, text: str) -> list[str]:
 def document(doc: CvDoc, letter: list[Line], title: str, text: str, company: str) -> dict[str, Any]:
     policy = config("policy")
     errors = master_errors(doc) + added_errors(doc, title, text)
+    for x in doc.role_note:
+        found = min((line_errors(x, c) for c in (f"{title} role at {company}", title, company)), key=len)
+        errors += found
     bad = 0
     for x in letter:
         found = min((line_errors(x, c) for c in (f"{title} role at {company}", title, company)), key=len)
@@ -146,6 +149,7 @@ def flat(doc: CvDoc) -> list[str]:
     for name, items in doc.competencies:
         out += [name, *items, *doc.added.get(name, [])]
     out += doc.focus_terms
+    out += [x.text for x in doc.role_note]
     for r in doc.roles:
         out += [r.title, r.dates, r.line] + [t for b in r.bullets for t in (b.heading, b.text)]
     return [x.strip() for x in out if x.strip()]

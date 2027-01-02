@@ -15,11 +15,12 @@ from ..adapters import documents as docs
 from ..adapters.storage import Storage
 from ..database import Conn, audit, one, scalar
 from ..log import error_code, log
+from ..models import Line
 from ..settings import Settings
 from . import classify, compose, letters, tailor
 from .requirements import extract
 
-LETTERS = "letter-1"
+LETTERS = "letter-2"
 
 # Title words weigh five times the duties in the text. The first category wins a tie.
 CATEGORIES: dict[str, str] = {
@@ -151,6 +152,29 @@ def _version() -> str:
     return f"{LETTERS}:{hashlib.sha256(tr.encode()).hexdigest()[:8]}"
 
 
+def put_letter(conn: Conn, s: Settings, store: Storage, row: dict[str, Any], lines: list[Line]) -> None:
+    """Writes the letter files of a pack under a new name, so that no saved link or cache can give the old letter."""
+    title, text = row["title"], row["description"] or ""
+    doc = compose.cv(row["role_family"], extract(title, text), s, title, text)
+    files = {
+        "cover_letter_pdf": (docs.letter_pdf(doc, lines), tailor.PDF),
+        "cover_letter_docx": (docs.letter_docx(doc, lines), tailor.DOCX),
+    }
+    if docs.check_pdf(files["cover_letter_pdf"][0], [x.text for x in lines], 2):
+        raise ValueError("LETTER_FILE_UNREADABLE")
+    mark = hashlib.sha256("\n".join(x.text for x in lines).encode()).hexdigest()[:8]
+    old = {k: v for k, v in row["storage_keys"].items() if k in files}
+    paths = {}
+    for kind, path in old.items():
+        stem, ext = path.rsplit(".", 1)
+        paths[kind] = f"{re.sub(r'_r[0-9a-f]{8}$', '', stem)}_r{mark}.{ext}"
+    pack = tailor.Pack(files, {k: hashlib.sha256(r).hexdigest() for k, (r, _) in files.items()}, "", {}, [], {})
+    tailor.keep_files(conn, store, row["id"], paths, pack)
+    for kind, path in old.items():
+        if path != paths[kind]:
+            store.delete(path)
+
+
 def write_one(conn: Conn, s: Settings, store: Storage, row: dict[str, Any], stamp: str) -> None:
     title, text, family = row["title"], row["description"] or "", row["role_family"]
     shown = compose.target_title(title)
@@ -166,21 +190,10 @@ def write_one(conn: Conn, s: Settings, store: Storage, row: dict[str, Any], stam
         return
     given = [[x.text, x.fact_ids] for x in lines]
     if (row["build_input"] or {}).get("letter") != given:  # the files of this pack still carry another letter
-        paths = {k: v for k, v in row["storage_keys"].items() if k.startswith("cover_letter_")}
-        doc = compose.cv(family, req, s, title, text)
-        files = {
-            "cover_letter_pdf": (docs.letter_pdf(doc, lines), tailor.PDF),
-            "cover_letter_docx": (docs.letter_docx(doc, lines), tailor.DOCX),
-        }
-        if docs.check_pdf(files["cover_letter_pdf"][0], [x.text for x in lines], 2):
-            raise ValueError("LETTER_FILE_UNREADABLE")
-        # the fingerprint of the pack covers CV and letter, so it is made the way the pack itself would be
-        cv = compose.cv(family, req, s, title, text)
-        content = hashlib.sha256("\n".join([*validate_flat(cv), *(x.text for x in lines)]).encode()).hexdigest()
-        pack = tailor.Pack(
-            files, {k: hashlib.sha256(r).hexdigest() for k, (r, _) in files.items()}, content, {}, [], {}
-        )
-        tailor.keep_files(conn, store, row["id"], {k: p for k, p in paths.items() if k in files}, pack)
+        content = hashlib.sha256(
+            "\n".join([*validate_flat(compose.cv(family, req, s, title, text)), *(x.text for x in lines)]).encode()
+        ).hexdigest()
+        put_letter(conn, s, store, row, lines)
         conn.execute(
             "update cv_variants set content_hash = %s, build_input = build_input || %s::jsonb where id = %s",
             (content, json.dumps({"letter": given}), row["id"]),
@@ -199,12 +212,18 @@ def validate_flat(doc: Any) -> list[str]:
     return flat(doc)
 
 
-def score_edits(conn: Conn) -> int:
+def score_edits(conn: Conn, s: Settings, store: Storage) -> int:
+    """The owner's wording: scored, and its files made again so that PDF, copied text and extension say the same."""
     rows = conn.execute(
-        """select v.id, v.letter_edited, j.title, j.description, c.legal_name as company from cv_variants v
-           join job_postings j on j.id = v.job_id join companies c on c.id = j.company_id
-           where v.letter_edited is not null and v.letter_edited_info is null"""
+        """select v.id, v.job_id, v.letter_edited, v.storage_keys, j.title, j.description, c.legal_name as company,
+               coalesce(s.role_family, 'PROJECT_CONTROLS_PMO') as role_family
+           from cv_variants v join job_postings j on j.id = v.job_id join companies c on c.id = j.company_id
+           left join lateral (select role_family from job_scores where job_id = j.id order by evaluated_at desc, id desc limit 1) s on true
+           where v.letter_edited is not null and v.letter_edited_info is null and v.passed and v.storage_keys <> '{}'
+             and not exists (select 1 from applications a where a.job_id = v.job_id and not a.dry_run
+               and a.state in ('SUBMITTING','SUBMITTED_UNVERIFIED','APPLIED_CONFIRMED'))"""
     ).fetchall()
+    done = 0
     for r in rows:
         title, text = r["title"], r["description"] or ""
         language = "tr" if compose.is_turkish(r["letter_edited"]) else "en"
@@ -216,9 +235,16 @@ def score_edits(conn: Conn) -> int:
             language,
             f"{title}\n{text}",
         )
-        conn.execute("update cv_variants set letter_edited_info = %s where id = %s", (json.dumps(mark), r["id"]))
-    conn.commit()
-    return len(rows)
+        try:
+            lines = [Line(p.strip(), ["closing"]) for p in re.split(r"\n\s*\n", r["letter_edited"]) if p.strip()]
+            put_letter(conn, s, store, r, lines)
+            conn.execute("update cv_variants set letter_edited_info = %s where id = %s", (json.dumps(mark), r["id"]))
+            conn.commit()
+            done += 1
+        except Exception as exc:  # one posting stops no other
+            conn.rollback()
+            log("letters", "edit_failed", entity_id=r["job_id"], error_code=error_code(exc))
+    return done
 
 
 def numbers(conn: Conn) -> dict[str, Any]:
@@ -244,7 +270,7 @@ def numbers(conn: Conn) -> dict[str, Any]:
 
 
 def run(conn: Conn, s: Settings, store: Storage, limit: int = 80) -> dict[str, int]:
-    counts = {"described": describe(conn), "letters": 0, "letters_failed": 0, "edits_scored": score_edits(conn)}
+    counts = {"described": describe(conn), "letters": 0, "letters_failed": 0}
     stamp = _version()
     for row in conn.execute(DUE, {"v": stamp, "n": limit}).fetchall():
         try:
@@ -254,6 +280,7 @@ def run(conn: Conn, s: Settings, store: Storage, limit: int = 80) -> dict[str, i
             conn.rollback()
             counts["letters_failed"] += 1
             log("letters", "failed", entity_id=row["job_id"], error_code=error_code(exc))
+    counts["edits_scored"] = score_edits(conn, s, store)  # after the written ones, so the owner's wording wins
     waiting = f"select count(*) from ({DUE}) x"  # noqa: S608
     counts["letters_waiting"] = int(scalar(conn, waiting, {"v": stamp, "n": 10_000}) or 0)
     return counts

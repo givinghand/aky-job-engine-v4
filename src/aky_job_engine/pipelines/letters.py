@@ -15,14 +15,12 @@ from typing import Any
 
 from ..models import Line
 from ..settings import data, profile_dir
-from . import compose, validate
+from . import compose, strategy, validate
 from .requirements import SKILLS, Requirements
 
 LOW, HIGH = 300, 450
 TARGET = 90
 MAX_FACTS = 8
-# The CV's bullets start with a past tense verb; those read as a first person sentence with "I" in front.
-_VERB = re.compile(r"^(?:[A-Z][a-z]+ed|Led|Built|Ran|Kept|Wrote|Oversaw|Drove|Set)\b")
 
 
 def key_of(text: str) -> str:
@@ -41,34 +39,19 @@ def _words(lines: list[Line]) -> int:
     return sum(len(x.text.split()) for x in lines)
 
 
-def _lower(text: str) -> str:
-    return text[:1].lower() + text[1:]
-
-
-def sentence(fact: dict[str, Any]) -> str:
-    """One fact as a sentence of a letter, in English."""
-    if fact.get("letter"):
-        return str(fact["letter"])
-    text, employer = str(fact["text"]).strip(), fact.get("employer")
-    at = employer if employer and employer not in text else None
-    if _VERB.match(text):
-        return f"At {at} I {_lower(text)}" if at else f"I {_lower(text)}"
-    head = str(fact.get("heading") or "").strip()
-    lead = " at ".join(x for x in (head, at) if x)
-    return f"{lead}: {text}" if lead else text
-
-
 def _similar(a: str, b: str) -> bool:
     x, y = (set(re.findall(r"[a-zçğıöşü]{5,}", t.lower())) for t in (a, b))
     return bool(x and y) and len(x & y) / min(len(x), len(y)) > 0.6
 
 
-def _facts(req: Requirements, family: str, translated: dict[str, str] | None) -> list[dict[str, Any]]:
+def _facts(
+    req: Requirements, family: str, track: strategy.Track, translated: dict[str, str] | None
+) -> list[dict[str, Any]]:
     """The facts that answer this posting best, without two that say the same and not all from one employer."""
     pool = [f for f in compose.facts().values() if f["type"] in ("bullet", "impact")]
     if translated is not None:
         pool = [f for f in pool if key_of(f["text"]) in translated]
-    ranked = compose._ranked(pool, req, family)
+    ranked = compose._ranked(pool, req, family, track)
     chosen: list[dict[str, Any]] = []
     per: dict[str, int] = {}
     for f in ranked:
@@ -80,6 +63,26 @@ def _facts(req: Requirements, family: str, translated: dict[str, str] | None) ->
         if len(chosen) == MAX_FACTS:
             break
     return chosen
+
+
+def themes(
+    req: Requirements, track: strategy.Track, facts: list[dict[str, Any]]
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    """The chosen facts under the posting's own requirements, at most three paragraphs of two. The rest stays under ""."""
+    left = list(facts)
+    out: list[tuple[str, list[dict[str, Any]]]] = []
+    # the track's own requirements first, then in the order the posting stresses them
+    asked = sorted(req.matched, key=lambda k: -bool(set(SKILLS[k][2]) & set(track.tags[:2])))
+    for key in asked:
+        if len(out) == 3:
+            break
+        part = [f for f in left if set(SKILLS[key][2]) & set(f["tags"])][:2]
+        if part:
+            out.append((key, part))
+            left = [f for f in left if f not in part]
+    if left:
+        out.append(("", left))
+    return out
 
 
 def competencies(req: Requirements, text: str) -> list[str]:
@@ -115,113 +118,130 @@ def _fill(lines_for: Any, facts: list[dict[str, Any]]) -> list[Line]:
     return best
 
 
+# How a paragraph about one requirement opens: by its place in the letter, so two letters do not read alike.
+_LEADS_EN = ("You ask for {x}.", "Your description also stresses {x}.", "For {x}, I can point to the following.")
+_LEADS_TR = (
+    "İlanınız {x} konusunda deneyim arıyor.",
+    "{x} de ilanınızda öne çıkıyor.",
+    "{x} tarafında şunu paylaşabilirim.",
+)
+TR_LABEL = {
+    "p6": "Primavera P6 ile iş programı",
+    "msproject": "MS Project",
+    "schedule": "iş programı",
+    "evm": "kazanılmış değer analizi",
+    "cost": "maliyet kontrolü",
+    "value": "değer mühendisliği",
+    "forecast": "tahmin ve nakit akışı",
+    "change": "değişiklik ve ilave iş yönetimi",
+    "claims": "hak talebi yönetimi",
+    "contract": "sözleşme incelemesi",
+    "commercial": "ticari yönetim",
+    "tender": "ihale ve teklif değerlendirmesi",
+    "procurement": "satın alma koordinasyonu",
+    "subcontract": "taşeron yönetimi",
+    "risk": "risk yönetimi",
+    "kpi": "performans göstergelerinin takibi",
+    "reporting": "yönetim raporlaması",
+    "stakeholder": "paydaş yönetimi",
+    "sap": "SAP ERP",
+    "bim": "BIM tabanlı kontrol",
+    "procore": "Procore",
+    "automation": "otomasyon paketi arayüzleri",
+    "quality": "kalite dokümantasyonu",
+    "powerbi": "Power BI",
+}
+
+
+def _cap(text: str) -> str:
+    return {"i": "İ", "ı": "I"}.get(text[:1], text[:1].upper()) + text[1:]
+
+
 def _english(company: str, title: str, family: str, req: Requirements, text: str) -> list[Line]:
     say = data("writing")["letter"]
-    focus, evidence = data("writing")["family_focus"][family]
-    skills = [SKILLS[k][1] for k in req.matched[:5]]
-    items = competencies(req, text)
-    systems = data("career_profile")["systems"][1]
-    ask = say["ask"].format(skills=_join(skills[:3])) if skills else ""
+    track = strategy.detect(title, text)
+    skills = [SKILLS[k][1] for k in req.matched[:3]]
+    ask = f" The posting places particular weight on {_join(skills)}." if skills else ""
+    background = say["background"]
+    tools = compose.tools_for(req)
 
     def lines_for(facts: list[dict[str, Any]]) -> list[Line]:
         out = [
             Line("Dear Hiring Team,", ["salutation"]),
             Line(
-                say["opening"].format(title=title, company=company, focus=focus, ask=ask),
-                ["base-experience", *evidence, *compose._supporting(req.matched[:3], compose.facts())],
+                say["opening"].format(title=title, company=company, focus=track.name_en, ask=ask),
+                [
+                    "base-experience",
+                    *[f["fact_id"] for f in facts],
+                    *compose._supporting(req.matched[:3], compose.facts()),
+                ],
             ),
         ]
-        first, rest = facts[:2], facts[2:]
-        if first:
-            lead = (
-                f"The role as you describe it turns on {_join(skills[:4])}. This is the part of my record that answers it most directly."
-                if skills
-                else "These are the parts of my record that are closest to the duties you describe."
-            )
-            out.append(Line(" ".join([lead, *map(sentence, first)]), [f["fact_id"] for f in first]))
-        for i in range(0, len(rest), 3):
-            part = rest[i : i + 3]
-            lead = (
-                "Further experience supports the same work." if i == 0 else "I can add to this from other assignments."
-            )
-            out.append(Line(" ".join([lead, *map(sentence, part)]), [f["fact_id"] for f in part]))
-        tools = f"On the technical side, my systems are as follows: {systems.rstrip('.')}."
-        if items:
-            tools = f"The areas of my CV closest to your requirements are {_join(items)}. {tools}"
-        out.append(Line(tools, ["competencies", "tools"]))
-        aim = _join(skills[:3]) if skills else focus
+        for i, (key, part) in enumerate(themes(req, track, facts)):
+            said = " ".join(map(compose.sentence, part))
+            if key:
+                lead = _LEADS_EN[i % len(_LEADS_EN)].format(x=SKILLS[key][1])
+            else:
+                lead = "Other parts of my record bear on this role as well."
+            out.append(Line(f"{lead} {said}", [f["fact_id"] for f in part]))
+        use = f" I would draw on {_join(tools)} where your team uses them." if tools else ""
         out.append(
             Line(
-                f"What I would aim to bring to the {title} role at {company} in its first months is careful work on {aim}: "
-                "understanding how your team measures progress and cost today, making the open points visible early, and giving "
-                "the people who decide a clear basis to act on. I would adapt to your procedures and reporting lines first and "
-                "propose changes only where they help the project.",
-                ["closing"],
+                f"In the {title} role at {company} I would aim for {track.offer_en}.{use} I would first learn your "
+                "procedures and reporting lines, and suggest changes only where they help the project.",
+                ["closing", "tools"],
             )
         )
         out += [
-            Line(say["background"], ["education", "tools", "location"]),
+            Line(background, ["education", "tools", "location"]),
             Line(say["close"].format(title=title), ["closing"]),
             Line(say["sign"], ["closing"]),
         ]
         return out
 
-    return _fill(lines_for, _facts(req, family, None))
+    return _fill(lines_for, _facts(req, family, track, None))
 
 
 def _turkish(company: str, title: str, family: str, req: Requirements, text: str, tr: dict[str, str]) -> list[Line]:
     mail = data("writing")["mail"]
-    skills = [SKILLS[k][1] for k in req.matched[:5]]
-    items = competencies(req, text)
+    track = strategy.detect(title, text)
+    skills = [TR_LABEL[k] for k in req.matched[:3]]
     systems = data("career_profile")["systems"][1]
+    tools = compose.tools_for(req)
 
     def lines_for(facts: list[dict[str, Any]]) -> list[Line]:
-        opening = f"{company} bünyesindeki {title} pozisyonu için başvurmak istiyorum. {mail['background_tr']}"
+        opening = f"{company} bünyesindeki {title} pozisyonuna {track.name_tr} alanındaki deneyimimle başvuruyorum. {mail['background_tr']}"
         if skills:
-            opening += f" İlanınızda öne çıkan {_join(skills[:3], 've')} konuları, deneyimimin merkezinde olan ve geliştirmek istediğim alanlardır."
+            opening += f" İlanınızda özellikle {_join(skills, 've')} öne çıkıyor."
         out = [Line("Sayın İşe Alım Yetkilisi,", ["salutation"]), Line(opening, ["background"])]
-        say = lambda part: " ".join(tr[key_of(f["text"])] for f in part)  # noqa: E731
-        first, rest = facts[:2], facts[2:]
-        if first:
-            out.append(
-                Line(
-                    f"Tarif ettiğiniz göreve en doğrudan karşılık gelen çalışmalarım şunlardır. {say(first)}",
-                    [f["fact_id"] for f in first],
-                )
-            )
-        for i in range(0, len(rest), 3):
-            part = rest[i : i + 3]
+        for i, (key, part) in enumerate(themes(req, track, facts)):
+            said = " ".join(tr[key_of(f["text"])] for f in part)
             lead = (
-                "Aynı işi destekleyen diğer deneyimlerim de var."
-                if i == 0
-                else "Bunlara başka görevlerimden de ekleyebilirim."
+                _cap(_LEADS_TR[i % len(_LEADS_TR)].format(x=TR_LABEL[key]))
+                if key
+                else "Bu görevi ilgilendiren başka çalışmalarım da var."
             )
-            out.append(Line(f"{lead} {say(part)}", [f["fact_id"] for f in part]))
-        tools = f"Teknik tarafta kullandığım sistemler: {systems.rstrip('.')}."
-        if items:
-            tools = f"Özgeçmişimde aradığınız niteliklere en yakın başlıklar: {', '.join(items)}. {tools}"
-        out.append(Line(tools, ["competencies", "tools"]))
-        aim = _join(skills[:3], "ve") if skills else "projenin planlama, maliyet ve koordinasyon işleri"
+            out.append(Line(f"{lead} {said}", [f["fact_id"] for f in part]))
+        use = f" Ekibinizin kullandığı yerde {_join(tools, 've')} bilgimden yararlanırım." if tools else ""
         out.append(
             Line(
-                f"{title} görevinde ilk aylardaki hedefim {aim} konularında düzenli ve izlenebilir bir çalışma ortaya koymak olur. "
-                "Önce ekibinizin ilerlemeyi ve maliyeti bugün nasıl takip ettiğini, prosedürlerinizi ve raporlama hatlarınızı "
-                "öğrenmek; açık kalan konuları erken görünür kılmak ve karar vericilere net bir dayanak sunmak isterim. "
-                "Değişiklik önerilerimi yalnız projeye somut yarar sağladığı yerde getiririm.",
-                ["closing"],
+                f"{title} görevinde hedefim {track.offer_tr}.{use} Önce prosedürlerinizi ve raporlama hatlarınızı öğrenir, "
+                "değişiklik önerilerimi yalnız projeye yarar sağladığı yerde getiririm.",
+                ["closing", "tools"],
             )
         )
         out += [
+            Line(f"Kullandığım sistemler: {systems.rstrip('.')}.", ["tools"]),
             Line(
                 f"Deneyimimin {company} ekibine nasıl katkı sağlayabileceğini bir görüşmede anlatmaktan memnuniyet duyarım. "
-                "Özgeçmişimi incelemeniz için paylaşabilirim. Zaman ayırdığınız için teşekkür ederim.",
+                "Zaman ayırdığınız için teşekkür ederim.",
                 ["closing"],
             ),
             Line(f"Saygılarımla,\n{mail['name']}", ["closing"]),
         ]
         return out
 
-    return _fill(lines_for, _facts(req, family, tr))
+    return _fill(lines_for, _facts(req, family, track, tr))
 
 
 def compose_letter(company: str, title: str, family: str, req: Requirements, text: str) -> tuple[list[Line], str]:
@@ -254,7 +274,7 @@ def quality(letter: str, company: str, title: str, req: Requirements, language: 
     bank = compose.facts().values()
     tr = turkish_facts() if language == "tr" else {}
     used = sum(
-        (tr.get(key_of(f["text"]), "\0") if language == "tr" else sentence(f)) in letter
+        (tr.get(key_of(f["text"]), "\0") if language == "tr" else compose.sentence(f)) in letter
         for f in bank
         if f["type"] in ("bullet", "impact")
     )
