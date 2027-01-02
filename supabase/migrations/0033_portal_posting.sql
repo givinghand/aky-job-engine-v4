@@ -1,7 +1,7 @@
 -- What the posting page of the panel shows and what its copy and download buttons ask for at the moment of the click:
 -- the posting's text and the current pack of that one posting (paths, fingerprints, letter). The list of the day also
 -- says which packs were taken out of use and are being made again. Read only: nothing is sent, changed or deleted.
--- Undo: supabase/rollback/0032_portal_posting.sql
+-- Undo: supabase/rollback/0033_portal_posting.sql
 set search_path = aky;
 
 create function public.aky_posting(p_job bigint) returns jsonb
@@ -13,7 +13,7 @@ begin
       'cv_revision', v.version, 'cv_built_at', v.created_at,
       'cv_path', v.storage_keys->>'cv_pdf', 'cv_sha256', v.file_hashes->>'cv_pdf',
       'cover_path', v.storage_keys->>'cover_letter_pdf', 'cover_sha256', v.file_hashes->>'cover_letter_pdf',
-      'cover_current', v.id is not null and (v.letter_edited is null or v.letter_edited_info is not null),
+      'cover_current', v.id is not null and not letter_pending(v.id),
       'letter', coalesce(v.letter_edited, v.letter_text), 'letter_text', v.letter_text, 'letter_short', v.letter_short,
       'letter_edited', v.letter_edited, 'letter_language', v.letter_language, 'letter_info', v.letter_info,
       'letter_edited_info', v.letter_edited_info, 'requirements', v.requirements,

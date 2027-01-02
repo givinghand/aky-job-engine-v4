@@ -189,7 +189,10 @@ def test_lost_connection_keeps_what_is_shown(project, panel, tab):
     project.down = True
     page.get_by_role("button", name="Yenile").click()
     page.get_by_text("Sunucuya ulaşılamadı").wait_for()
-    assert "tarihli" in page.get_by_role("alert").inner_text() and page.get_by_role("button", name="Başvurulacaklar").count()
+    assert (
+        "tarihli" in page.get_by_role("alert").inner_text()
+        and page.get_by_role("button", name="Başvurulacaklar").count()
+    )
     page.goto(f"{url}#/motorlar")
     page.get_by_text("Sunucuya ulaşılamadı").wait_for()
     project.down = False

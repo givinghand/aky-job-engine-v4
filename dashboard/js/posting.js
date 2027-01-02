@@ -80,7 +80,8 @@ export const needsOwner = (j) => ["UNCERTAIN", "BLOCKED"].includes(j.followup) |
 
 // [short name, colour, reason]. The reason is only what the engine recorded; none is made up.
 export function postingStatus(j) {
-  const why = j.status_reason || (j.flags?.length ? j.flags.map(label).join(", ") : "");
+  // the engine's reason starts with the status itself ("Düşük uyum: saha ağırlıklı"), which already stands next to it
+  const why = (j.status_reason || (j.flags?.length ? j.flags.map(label).join(", ") : "")).replace(/^(Uygun|İnceleme bekliyor|Düşük uyum|Kapandı)(:\s*|$)/, "");
   if (j.status === "SHORTLISTED") return ["Uygun", "good", why];
   if (j.status === "REVIEW_REQUIRED") return ["İnceleme bekliyor", "warn", why];
   if (j.status === "FILTERED_OUT") return ["Düşük uyum", "none", why];

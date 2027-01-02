@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 
 import pytest
 from conftest import STUB_PDF
@@ -10,7 +11,7 @@ from test_assistant import world  # noqa: F401
 from test_panel import ready, sign_in, tab  # noqa: F401
 
 from aky_job_engine.adapters.storage import storage
-from aky_job_engine.pipelines import enrich
+from aky_job_engine.pipelines import enrich, facts
 
 OUT = os.environ.get("SHOTS")  # a folder for screenshots, for a person to look at
 
@@ -46,7 +47,9 @@ def portal(world, panel, tab):  # noqa: F811
           'cover_letter_pdf', 'jobs/'||job_id||'/v'||version||'/letter_j'||job_id||'.pdf')""",
         (digest, digest),
     )
-    conn.execute("""insert into storage.objects (bucket_id, name) select 'aky-private', k.value from cv_variants v, jsonb_each_text(v.storage_keys) k""")
+    conn.execute(
+        """insert into storage.objects (bucket_id, name) select 'aky-private', k.value from cv_variants v, jsonb_each_text(v.storage_keys) k"""
+    )
     conn.execute(FACTS % 200)
     conn.commit()
     url = panel(project)
@@ -102,7 +105,10 @@ def test_the_default_view_and_filters_work_on_every_posting(portal):
     page.get_by_role("button", name="Filtreleri temizle").first.click()
     page.get_by_label("Ara", exact=True).fill("invented planner 199")
     assert rows(page).count() == 1
-    assert rows(page).get_by_role("link", name="LinkedIn").get_attribute("href") == "https://www.linkedin.com/jobs/view/199"
+    assert (
+        rows(page).get_by_role("link", name="LinkedIn").get_attribute("href")
+        == "https://www.linkedin.com/jobs/view/199"
+    )
     page.get_by_text("denetim verisi ve eklenti").click()
     with page.expect_download() as got:
         page.get_by_role("button", name="Denetim verisi (jobs_audit.json)").click()
@@ -162,7 +168,9 @@ def test_a_file_that_does_not_prove_itself_is_not_handed_out(portal):
     row.get_by_role("button", name="CV PDF indir").click()
     row.get_by_text("Bu ilanın belgesi doğrulanamadı. Yeniden hazırlanıyor.").wait_for()
     assert downloads == []
-    assert conn.execute("select count(*) as n from cv_variants where job_id = %s and passed", (job,)).fetchone()["n"] == 0
+    assert (
+        conn.execute("select count(*) as n from cv_variants where job_id = %s and passed", (job,)).fetchone()["n"] == 0
+    )
     page.reload()
     ready(page)
     assert "CV: Yeniden üretiliyor" in row.inner_text() or "CV: Doğrulanamadı" in row.inner_text()
@@ -185,7 +193,9 @@ def test_the_letter_is_edited_on_the_posting_page_and_copied_without_the_clipboa
     assert page.get_by_role("button", name="Ön yazı PDF indir").is_disabled()
     assert area.input_value() == "My own wording of this letter."
     # A browser that refuses the clipboard: the text stands selected in a box.
-    page.evaluate("""() => { const no = () => Promise.reject(new Error('NO')); navigator.clipboard.write = no; navigator.clipboard.writeText = no; }""")
+    page.evaluate(
+        """() => { const no = () => Promise.reject(new Error('NO')); navigator.clipboard.write = no; navigator.clipboard.writeText = no; }"""
+    )
     page.get_by_role("button", name="Ön yazıyı kopyala").click()
     assert page.get_by_label("Kopyalanacak metin").input_value() == "My own wording of this letter."
 
@@ -223,3 +233,39 @@ def test_the_list_and_the_page_fit_the_width_and_name_no_simulation(portal, widt
             page.get_by_role("button", name="Diğer").click()
             page.get_by_role("link", name="Ayarlar").click()
             page.wait_for_url("**#/ayarlar")
+
+
+def test_the_facts_of_the_database_are_shown_as_words(world, panel, tab):  # noqa: F811
+    """The real aky_job_facts, not the stand-in: every code it returns has a Turkish name on the panel."""
+    project, conn, _ = world
+    # invented addresses of the demo are "test postings" to the facts, so they get ones that look real
+    conn.execute(
+        "update job_postings set url = 'https://jobs.lever.co/invented/' || id, apply_url = 'https://jobs.lever.co/invented/' || id || '/apply'"
+    )
+    facts.run(conn)
+    conn.commit()
+    url, page = panel(project), tab()
+    sign_in(page, url)
+    page.get_by_role("button", name="Tüm ilanlar").click()
+    got = conn.execute("select count(*) as n from job_facts()").fetchone()["n"]
+    assert got >= 8
+    assert page.get_by_role("status").filter(has_text="ilan").inner_text() == f"{got} ilan"
+    text = page.locator("table.jobs").inner_text()
+    assert not re.search(r"\b[A-Z]{3,}_[A-Z_]+\b|\b(UNKNOWN|ENGINEER|MANAGER|ONSITE|HYBRID|SHORTLISTED)\b", text), text
+    assert "Düşük uyum" in text and "saha ağırlıklı" in text and "Uygun\nUygun" not in text
+    if OUT:
+        page.screenshot(path=f"{OUT}/tum-ilanlar-gercek-alanlar.png", full_page=True)
+
+
+def test_the_letter_of_an_application_that_went_out_cannot_be_changed(portal):
+    start, url, conn = portal
+    job = conn.execute(
+        """select a.job_id from applications a join cv_variants v on v.job_id = a.job_id and v.passed
+        where not a.dry_run and a.state = 'APPLIED_CONFIRMED' limit 1"""
+    ).fetchone()["job_id"]
+    page = start()
+    page.goto(f"{url}#/ilan/{job}")
+    ready(page)
+    assert page.get_by_label("Ön yazı metni").get_attribute("readonly") is not None
+    assert page.get_by_role("button", name="Kaydet", exact=True).count() == 0
+    page.get_by_text("gönderilen belgenin metni değiştirilmez").wait_for()

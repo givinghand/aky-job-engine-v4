@@ -42,7 +42,8 @@ function documents(api, j) {
 function editor(api, j) {
   if (!j.letter_text && !j.letter_edited) return empty("Ön yazı henüz yok. Bir sonraki hazırlık çalışmasında yazılır.");
   const info = j.letter_edited ? j.letter_edited_info : j.letter_info;
-  const area = h("textarea", { rows: 18, maxlength: "12000", "aria-label": "Ön yazı metni", lang: j.letter_language ?? "en", spellcheck: "true" });
+  const sent = ["APPLIED_CONFIRMED", "SUBMITTED_UNVERIFIED"].includes(j.application_status); // what went out stays as it was
+  const area = h("textarea", { readonly: sent, rows: 18, maxlength: "12000", "aria-label": "Ön yazı metni", lang: j.letter_language ?? "en", spellcheck: "true" });
   area.defaultValue = area.value = letterOf(j);
   const size = h("small", {}), say = h("p", { class: "say", role: "status" });
   const dirty = () => area.value !== area.defaultValue;
@@ -60,7 +61,8 @@ function editor(api, j) {
       say.textContent = "Kaydedildi. Kopyalama yeni metni kullanır; PDF hazırlanana kadar indirme kapalıdır.";
       setTimeout(() => dispatchEvent(new Event("aky-refresh")), 1500);
     } catch (e) {
-      say.textContent = `Kaydedilemedi (${e.code ?? "HATA"}). Metin değişmedi, yeniden dene.`;
+      say.textContent = e.code === "ALREADY_APPLIED" ? "Bu ilana başvuruldu: gönderilen belgenin metni değiştirilmez."
+        : `Kaydedilemedi (${e.code ?? "HATA"}). Metin değişmedi, yeniden dene.`;
       count();
     }
   };
@@ -74,11 +76,12 @@ function editor(api, j) {
     h("p", { class: "note" }, info ? `İç kalite puanı ${info.score}/100` : "Düzenlediğin metin bir sonraki çalışmada puanlanır", j.letter_edited ? " · senin metnin" : " · otomatik metin",
       j.cover_current === false && " · PDF yeni metinle hazırlanıyor"),
     info?.reasons?.length ? note(info.reasons.join(". ")) : null,
+    sent ? note("Bu ilana başvuruldu: gönderilen belgenin metni değiştirilmez.") : null,
     area, size,
-    h("div", { class: "stack" }, keep, copyThis,
+    h("div", { class: "stack" }, !sent && keep, copyThis,
       j.letter_short && button("Kısa sürümü kopyala", async () => { say.textContent = (await toClipboard(Promise.resolve(j.letter_short))) ? "Kopyalandı." : ""; }),
       button("Metni indir (.txt)", () => saveBytes(`on-yazi-${j.job_id}.txt`, area.value, "text/plain;charset=utf-8"), "quiet"),
-      j.letter_edited && button("Otomatik metne dön", () => { if (confirm("Senin metnin silinip otomatik metne dönülsün mü?")) put(""); }, "quiet")),
+      !sent && j.letter_edited && button("Otomatik metne dön", () => { if (confirm("Senin metnin silinip otomatik metne dönülsün mü?")) put(""); }, "quiet")),
     say);
 }
 

@@ -38,7 +38,9 @@ def test_the_published_files(tmp_path, key):
     assert {"index.html", "sw.js", "js/app.js", "app.css", "manifest.webmanifest"} <= set(names)
     assert {p.suffix for p in out.rglob("*") if p.is_file()} == {".html", ".js", ".css", ".webmanifest", ".png"}
     assert f"connect-src {URL};" in (out / "index.html").read_text()
-    assert sum(p.stat().st_size for p in out.rglob("*") if p.is_file()) < 200_000  # the list and the posting page; the whole panel is still well under a photo
+    assert (
+        sum(p.stat().st_size for p in out.rglob("*") if p.is_file()) < 200_000
+    )  # the list and the posting page; the whole panel is still well under a photo
 
 
 def test_a_secret_in_the_source_stops_the_build(tmp_path, monkeypatch):

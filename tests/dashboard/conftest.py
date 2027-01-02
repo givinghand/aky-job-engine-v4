@@ -203,6 +203,8 @@ def handler(p: Project) -> type:
             if url.path == "/rest/v1/rpc/aky_daily":
                 try:
                     return self.answer(200, p.ask("select public.aky_daily(%s) as r", (json.dumps(body["p_args"]),), claims)[0]["r"])  # fmt: skip
+                except psycopg.errors.RaiseException as exc:
+                    return self.answer(400, {"code": "P0001", "message": exc.diag.message_primary})
                 except psycopg.errors.InsufficientPrivilege as exc:
                     return self.answer(403, {"code": "42501", "message": exc.diag.message_primary})
             if url.path == "/rest/v1/rpc/aky_assistant":
