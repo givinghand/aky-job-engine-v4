@@ -91,10 +91,11 @@ PLACES: dict[str, str] = {
     "AU": r"australia|sydney|melbourne|brisbane|\bperth\b|adelaide",
     "NZ": r"new zealand|auckland",
     "CA": r"canada|toronto|vancouver|montreal|calgary|ontario|quebec|alberta|british columbia|ottawa|edmonton",
-    "US": r"united states|\bu\.?s\.?a?\b|new york|san francisco|texas|chicago|denver|houston|los angeles|seattle|california|virginia|ohio|atlanta|dallas|austin|phoenix|boston|\"
-    r\"alabama|arizona|arkansas|colorado|connecticut|delaware|florida|illinois|indiana|\\biowa\\b|kansas|kentucky|louisiana|maryland|massachusetts|michigan|minnesota|\"
-    r\"mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|north carolina|north dakota|oklahoma|oregon|pennsylvania|rhode island|south carolina|\"
-    r\"south dakota|tennessee|\\butah\\b|vermont|washington|wisconsin|wyoming|abilene|\\breno\\b|portland|san jose|san diego|sacramento|las vegas|salt lake|charlotte|columbus|nashville|memphis|detroit|miami|orlando|tampa|pittsburgh|philadelphia|minneapolis",
+    "US": r"united states|\bu\.?s\.?a?\b|new york|san francisco|texas|chicago|denver|houston|los angeles|seattle|california|virginia|ohio|atlanta|dallas|austin|phoenix|boston|"
+    r"alabama|arizona|arkansas|colorado|connecticut|delaware|florida|illinois|indiana|\biowa\b|kansas|kentucky|louisiana|maryland|massachusetts|michigan|minnesota|"
+    r"mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|north carolina|north dakota|oklahoma|oregon|pennsylvania|rhode island|south carolina|"
+    r"south dakota|tennessee|\butah\b|vermont|washington|wisconsin|wyoming|abilene|\breno\b|portland|san jose|san diego|sacramento|las vegas|salt lake|charlotte|columbus|"
+    r"nashville|memphis|detroit|miami|orlando|tampa|pittsburgh|philadelphia|minneapolis",
     "ZA": r"south africa|johannesburg|cape town",
     "NG": r"nigeria|lagos",
     "SN": r"senegal|dakar",
