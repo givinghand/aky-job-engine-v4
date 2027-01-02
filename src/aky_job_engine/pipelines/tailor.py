@@ -14,10 +14,11 @@ from ..adapters.portal import support
 from ..adapters.storage import Storage, storage
 from ..database import Conn, audit, one, scalar
 from ..log import error_code, log
+from ..models import Line
 from ..settings import Settings, config, data
 from ..state.idempotency import enqueue, fail, finish, lease
 from ..state.transitions import transition
-from . import compose, validate
+from . import compose, letters, validate
 from .classify import FULL_TEXT, version
 from .requirements import SKILLS, extract
 
@@ -91,12 +92,13 @@ class Pack:
     requirements: dict[str, Any]
 
 
-def render(s: Settings, title: str, company: str, text: str, family: str) -> Pack:
-    """The documents for one posting, in memory. The same input gives the same text and the same PDF."""
+def render(s: Settings, title: str, company: str, text: str, family: str, letter: list[Line] | None = None) -> Pack:
+    """The documents for one posting, in memory. The same input gives the same text and the same PDF. `letter` is the
+    one written for this pack; a pack from before the detailed letter has none and gets the short one again."""
     req = extract(title, text)
     policy = config("policy")
     doc = compose.cv(family, req, s, title, text)
-    letter = compose.letter(company, compose.target_title(title), family, req)
+    letter = letter or compose.letter(company, compose.target_title(title), family, req)
     report = validate.document(doc, letter, title, text, company)
     want = validate.flat(doc)
     # V18 stays complete, so a long set of posting terms is made to fit by a slightly smaller size, down to 9.5 pt.
@@ -181,7 +183,12 @@ def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[
     if len(job["description"] or "") < FULL_TEXT:
         raise ValueError("FULL_TEXT_NEEDED")  # a title gives no criteria to tailor to
     title, text, family = job["title"], job["description"] or "", job["role_family"]
-    pack = render(s, title, job["company"], text, family)
+    letter: list[Line] | None = letters.compose_letter(
+        job["company"], compose.target_title(title), family, extract(title, text), text
+    )[0]
+    if letter and letters.checked(letter, job["company"], title):  # the short one stands in, never an unchecked one
+        letter = None
+    pack = render(s, title, job["company"], text, family, letter)
     number = scalar(conn, "select coalesce(max(version), 0) + 1 from cv_variants where job_id = %s", (job["id"],))
     name_part = data("writing")["file_name"]
     stem = file_stem(job["company"], compose.target_title(title))
@@ -196,6 +203,7 @@ def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[
         "text": text,
         "family": family,
         "template": TEMPLATE,
+        "letter": [[x.text, x.fact_ids] for x in letter or []],
         "rules": version(),
         "profile_version": os.environ.get("AKY_PROFILE_VERSION", ""),
         "engine_commit": os.environ.get("GITHUB_SHA", ""),
@@ -226,25 +234,6 @@ def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[
     return one(conn, "select * from cv_variants where id = %s", (row["id"],))
 
 
-def company_full(conn: Conn, job: dict[str, Any], dry_run: bool) -> bool:
-    """The company already has its share of applications. A posting picked by a person always goes through."""
-    return bool(
-        scalar(
-            conn,
-            """select (select count(*) from applications where company_id = %(c)s and dry_run = %(d)s and state <> 'CLOSED'
-                 and job_id <> %(j)s and created_at > now() - interval '30 days') >= %(cap)s
-               and not exists (select 1 from audit_log where entity_type = 'job_postings' and entity_id = %(j)s::text
-                 and event_code = 'MANUAL_OVERRIDE')""",
-            {
-                "c": job["company_id"],
-                "j": job["id"],
-                "d": dry_run,
-                "cap": config("send_limits")["applications_per_company_per_30_days"],
-            },
-        )
-    )
-
-
 def reopen_stale(conn: Conn, dry_run: bool) -> int:
     """The posting changed after its CV was built: build again, as long as nobody applied or is applying."""
     rows = conn.execute(
@@ -265,34 +254,26 @@ def run(conn: Conn, s: Settings, limit: int = 15, store: Storage | None = None) 
     seed_facts(conn)
     reopen_stale(conn, s.dry_run)
     # Also covers the first live run: jobs that so far only have a simulated application.
-    # Direct API/email-channel postings first, then Türkiye, then the best score, and only the few best postings of one company.
+    # Every shortlisted posting gets its documents: no share per company and none per day. Direct channels first,
+    # then Türkiye, then the best score; what does not fit in this run stays queued for the next one.
     for r in conn.execute(
-        """select id from (select j.id, j.channel, sc.total_score, sc.country,
-             row_number() over (partition by j.company_id order by (j.channel = 'API') desc, (sc.country = 'TR') desc nulls last, sc.total_score desc, j.id)
-             + (select count(*) from applications a where a.company_id = j.company_id and a.dry_run = %(d)s
-                and a.state <> 'CLOSED' and a.created_at > now() - interval '30 days') as place
-           from job_postings j join lateral (select total_score, dimensions->>'country' as country from job_scores
+        """select j.id from job_postings j join lateral (select total_score, dimensions->>'country' as country from job_scores
              where job_id = j.id order by evaluated_at desc, id desc limit 1) sc on true
-           where j.status = 'SHORTLISTED' and j.duplicate_of is null
-             and length(coalesce(j.description, '')) >= %(t)s
-             and not exists (select 1 from applications a where a.job_id = j.id and a.dry_run = %(d)s)) x
-           where place <= %(cap)s order by (channel = 'API') desc, (country = 'TR') desc nulls last, total_score desc, id""",
-        {"d": s.dry_run, "t": FULL_TEXT, "cap": config("send_limits")["applications_per_company_per_30_days"]},
+           where j.status = 'SHORTLISTED' and j.duplicate_of is null and length(coalesce(j.description, '')) >= %(t)s
+             and not exists (select 1 from applications a where a.job_id = j.id and a.dry_run = %(d)s)
+           order by (j.channel = 'API') desc, (sc.country = 'TR') desc nulls last, sc.total_score desc, j.id""",
+        {"d": s.dry_run, "t": FULL_TEXT},
     ).fetchall():
         enqueue(conn, "tailor", r["id"])
     conn.commit()
     files = store or storage(s)
     counts = {"cv_built": 0, "cv_failed": 0, "errors": 0}
-    # A posting that turns out to be closed or over its company's share does not use up the limit.
+    # A posting that turns out to be closed does not use up the batch.
     while sum(counts.values()) < limit and (batch := lease(conn, "tailor", 1)):
         work = batch[0]
         try:
             job = load_job(conn, work["entity_id"])
-            if (
-                job["status"] != "SHORTLISTED"
-                or len(job["description"] or "") < FULL_TEXT
-                or company_full(conn, job, s.dry_run)
-            ):
+            if job["status"] != "SHORTLISTED" or len(job["description"] or "") < FULL_TEXT:
                 finish(conn, work["id"])
                 conn.commit()
                 continue

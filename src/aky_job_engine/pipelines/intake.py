@@ -133,7 +133,7 @@ def _complete(conn: Conn, job: int | None, text: str) -> bool:
     if not row:
         return False
     conn.execute(
-        """update job_postings set description = %s, description_hash = %s, jd_origin = 'LOCAL_AGENT', status = 'NORMALIZED',
+        """update job_postings set description = %s, description_hash = %s, jd_origin = 'LOCAL_AGENT', status = 'NORMALIZED', category = null,
            last_seen = now() where id = %s""",
         (text, discover.digest(row["title"], row["location"], text), job),
     )

@@ -1,0 +1,85 @@
+"""The detailed letter, its score, category and seniority, and the owner's own wording."""
+
+import demo
+import pytest
+
+from aky_job_engine import database as db
+from aky_job_engine.adapters.storage import storage
+from aky_job_engine.pipelines import classify, compose, enrich, letters, packs, tailor
+from aky_job_engine.pipelines.requirements import extract
+
+TR_TEXT = (
+    "Proje kontrol uzmanı aranıyor. İş programı ve maliyet kontrolü için raporlama yapacak, ekip ile koordinasyon sağlayacak "
+    "bir mühendis olarak bütçe takibi ve risk yönetimi deneyimi olan aday."
+)
+
+
+def test_category_and_seniority_follow_the_title_and_the_duties():
+    assert enrich.category("Proje Kontrol Müdürü", "iş programı ve maliyet")[0] == "CONTROLS_OFFICE"
+    assert enrich.category("Contracts Manager", "claims and tender")[0] == "COMMERCIAL_CONTRACTS"
+    assert (
+        enrich.category("Specialist", "project management of an AS/RS warehouse automation EPC project")[0]
+        == "PROJECT_ENGINEERING"
+    )
+    for title, level in (
+        ("Kıdemli Proje Müdürü", "SENIOR_MANAGER"), ("Senior Cost Manager", "SENIOR_MANAGER"), ("Proje Direktörü", "DIRECTOR"),
+        ("Genel Müdür Yardımcısı", "EXECUTIVE"), ("Planlama Şefi", "LEAD_CHIEF"), ("Teknik Ofis Mühendisi", "ENGINEER"),
+        ("İhale Uzmanı", "SPECIALIST"), ("Senior Planner", "SENIOR"), ("Planner", "UNKNOWN"),
+    ):  # fmt: skip
+        assert enrich.seniority(title) == level, title
+
+
+def test_every_prepared_posting_gets_a_checked_letter_and_the_pack_can_be_made_again(conn, settings):
+    demo.collect(conn)
+    classify.run(conn)
+    built = tailor.run(conn, settings)["cv_built"]
+    store = storage(settings)
+    got = enrich.run(conn, settings, store)
+    assert got["letters"] == built > 0 and got["letters_failed"] == got["letters_waiting"] == 0
+    rows = conn.execute("select * from cv_variants where passed").fetchall()
+    for v in rows:
+        assert v["letter_info"]["errors"] == [] and 0 < v["letter_info"]["score"] <= 100
+        assert v["letter_text"].startswith("Dear Hiring Team,") and "<" not in v["letter_text"]
+        assert len(v["letter_text"].split()) > 200 and v["letter_short"]
+    assert packs.check(conn, settings, store) == {"SAME_FILES": built}
+    assert enrich.run(conn, settings, store)["letters"] == 0
+    assert (
+        db.scalar(
+            conn,
+            "select count(*) from job_postings where status = 'SHORTLISTED' and (category is null or seniority is null)",
+        )
+        == 0
+    )
+    conn.execute(
+        "update cv_variants set letter_edited = 'Benim metnim.', letter_edited_info = null where id = %s",
+        (rows[0]["id"],),
+    )
+    assert enrich.run(conn, settings, store)["edits_scored"] == 1
+    assert db.scalar(conn, "select letter_edited from cv_variants where id = %s", (rows[0]["id"],)) == "Benim metnim."
+
+
+def test_a_turkish_posting_gets_turkish_only_with_the_owners_sentences(monkeypatch, settings):
+    title = "Proje Kontrol Uzmanı"
+    req = extract(title, TR_TEXT)
+    lines, language = letters.compose_letter("Acme", title, "PROJECT_CONTROLS_PMO", req, TR_TEXT)
+    assert language == "en"
+    assert any(
+        "Türkçe" in r for r in letters.quality(letters.plain(lines), "Acme", title, req, "en", TR_TEXT)["reasons"]
+    )
+    sentences = {
+        letters.key_of(f["text"]): f"Örnek deneyim cümlesi {chr(65 + i)}."
+        for i, f in enumerate(x for x in compose.facts().values() if x["type"] in ("bullet", "impact"))
+    }
+    monkeypatch.setattr(letters, "turkish_facts", lambda: sentences)
+    lines, language = letters.compose_letter("Acme", title, "PROJECT_CONTROLS_PMO", req, TR_TEXT)
+    assert language == "tr" and lines[0].text == "Sayın İşe Alım Yetkilisi,"
+    assert letters.checked(lines, "Acme", title) == []
+
+
+@pytest.mark.parametrize("family", list(compose.FAMILY_TAGS))
+def test_the_english_letter_passes_the_gate_for_every_family(family):
+    text = "Project controls, cost reporting, contract claims, tender evaluation, Primavera P6 schedules and risk management."
+    req = extract("Manager", text)
+    lines, _ = letters.compose_letter("Acme", "Manager", family, req, text)
+    assert letters.checked(lines, "Acme", "Manager") == []
+    assert 220 <= sum(len(x.text.split()) for x in lines) <= 450

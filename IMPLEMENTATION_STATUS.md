@@ -65,3 +65,10 @@ Hosted, 2 January 2027: migration applied, the account's own sent mail and its a
 the inbox run reads the intake and reports the list (141 open, 48 with documents, 44 with a draft).
 Tested with contract-shaped invented data only: no real Gemini delivery seen yet, so the import is not LIVE_VERIFIED.
 Not verified: the daily notice mail on the hosted project, the extension against a real posting page.
+
+## Application centre (2027-01-02)
+
+- Documents are prepared for every shortlisted posting; the three-per-company share now bounds only what the engine would submit itself (`security/policy.py`).
+- Detailed cover letter with an internal quality score (`pipelines/letters.py`), category and seniority (`pipelines/enrich.py`), owner editing, panel page `#/basvuru` with filters and horizontal tables. Migration 0029.
+- Turkish letters need the owner's Turkish sentences (`letter-upload`, sealed like `answers-upload`); without them a Turkish posting gets an English letter and the score says so.
+- Tested with the example profile and a local stand-in of the hosted project. Not yet verified on the hosted engine.

@@ -130,6 +130,10 @@ def activate(s: Settings, store: Storage | None = None) -> dict[str, Any] | None
     folder = Path(tempfile.mkdtemp(prefix="profile-"))  # readable by this user only
     atexit.register(shutil.rmtree, folder, ignore_errors=True)
     manifest = fetch(store, folder)
+    try:  # optional: the Turkish sentences for letters, delivered apart from the locked profile
+        (folder / "letter_tr.json").write_bytes(store.get("letter/tr.json"))
+    except (StorageError, OSError):
+        pass
     os.environ["AKY_PROFILE_DIR"] = str(folder)
     os.environ["AKY_PROFILE_VERSION"] = str(manifest["version"])
     verify_lock(folder)

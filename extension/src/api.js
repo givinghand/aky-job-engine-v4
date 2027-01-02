@@ -304,6 +304,7 @@ export async function getJobBundle(jobId) {
         stale: job?.preparation_status === "NEEDS_TEXT",
         cv_pdf: cvDoc || null,
         cover_letter_pdf: clDoc || null,
+        cover_letter_text: rawDocs.cover_letter_text || "",
       };
     }
 

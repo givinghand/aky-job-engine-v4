@@ -316,21 +316,15 @@ def test_source_removed_from_the_registry_is_retired(conn, monkeypatch):
     assert [r["id"] for r in rows] == ["greenhouse:demo", "lever:demo"]
 
 
-def test_one_company_gets_only_its_best_postings(conn, settings, monkeypatch):
+def test_every_shortlisted_posting_gets_its_documents(conn, settings, monkeypatch):
     demo.collect(conn)
     classify.run(conn)
     limits = {**tailor.config("send_limits"), "applications_per_company_per_30_days": 1}
     real = tailor.config
     monkeypatch.setattr(tailor, "config", lambda n: limits if n == "send_limits" else real(n))
-    companies = n(conn, "(select distinct company_id from job_postings where status = 'SHORTLISTED') x")
-    assert tailor.run(conn, settings)["cv_built"] == companies < 4
+    shortlisted = n(conn, "job_postings where status = 'SHORTLISTED' and duplicate_of is null")
+    assert tailor.run(conn, settings)["cv_built"] == shortlisted
     assert tailor.run(conn, settings)["cv_built"] == 0
-    left = db.scalar(
-        conn,
-        "select id from job_postings j where status = 'SHORTLISTED' and not exists (select 1 from applications where job_id = j.id) limit 1",
-    )
-    classify.override(conn, left, "SHORTLISTED", "t", "want this one too")
-    assert tailor.run(conn, settings)["cv_built"] == 1
 
 
 def test_skipped_work_does_not_use_up_the_limit(conn, settings):

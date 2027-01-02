@@ -11,7 +11,7 @@ from ..models import CvDoc, Line
 from ..settings import config, data
 from .compose import facts, missing_terms, squash, target_title, upper
 
-STATIC_IDS = {"salutation", "closing", "education", "tools", "location"}
+STATIC_IDS = {"salutation", "closing", "education", "tools", "location", "competencies", "background"}
 _NUM = re.compile(r"\d+(?:[.,]\d+)*")
 
 
@@ -26,6 +26,8 @@ def _support(ids: list[str]) -> str:
         "tools": p["systems"][1],
         "location": p["location"],
         "salutation": "",
+        "competencies": " ".join(i for g in p["competencies"].values() for i in g),
+        "background": " ".join(str(data("writing")["mail"].get(k, "")) for k in ("background_en", "background_tr")),
         "closing": p["name"],
     }
     return " ".join(
@@ -120,11 +122,11 @@ def document(doc: CvDoc, letter: list[Line], title: str, text: str, company: str
     errors = master_errors(doc) + added_errors(doc, title, text)
     bad = 0
     for x in letter:
-        found = min((line_errors(x, c) for c in (f"{title} role at {company}", title)), key=len)
+        found = min((line_errors(x, c) for c in (f"{title} role at {company}", title, company)), key=len)
         errors += found
         bad += bool(found)
     words = sum(len(x.text.split()) for x in letter)
-    if not 130 <= words <= 260:
+    if not 130 <= words <= 600:
         errors.append("LETTER_LENGTH")
     coverage = 1 - bad / len(letter)
     return {
