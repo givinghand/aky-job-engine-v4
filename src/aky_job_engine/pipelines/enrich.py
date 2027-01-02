@@ -227,14 +227,14 @@ def numbers(conn: Conn) -> dict[str, Any]:
         from assisted_jobs() a join job_postings j on j.id = a.job_id
         left join lateral (select * from cv_variants c where c.job_id = a.job_id and c.passed and c.files_deleted_at is null
           and c.storage_keys <> '{}' order by version desc limit 1) v on true where a.application_status = 'NOT_APPLIED')"""
-    totals = (
+    totals = (  # noqa: S608
         base
         + """ select count(*) as open, count(*) filter (where documents_ready) as cv, count(letter_text) as letters,
         count(*) filter (where letter_language = 'tr') as letters_tr,
         count(*) filter (where letter_info->'errors' <> '[]') as letters_refused,
         round(avg((letter_info->>'score')::int) filter (where letter_text is not null)) as letter_score_average,
         count(*) filter (where drafts_ready) as drafts, count(*) filter (where contacts_ready) as with_contact from x"""
-    )  # noqa: S608
+    )
     got = dict(one(conn, totals))
     got["letter_score_average"] = int(got["letter_score_average"] or 0)
     for key in ("category", "seniority"):
