@@ -487,6 +487,15 @@ def _data_check(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, 
     return datacheck.clean(conn, store) if a.command == "data-clean" else datacheck.report(conn, store)
 
 
+def _sealed_sample(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .pipelines import datacheck
+
+    sealed = datacheck.sealed_sample(conn, Path(a.path).read_text().strip())
+    for i in range(0, len(sealed), 4000):  # encrypted; in pieces, because a log line has a limit
+        print(f"SEALED {i // 4000:04d} {sealed[i : i + 4000]}")
+    return {"characters": len(sealed)}
+
+
 def _scope(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .settings import config
 
@@ -812,6 +821,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("data-audit", _data_check)
     cmd("data-clean", _data_check)
     cmd("link-check", _data_check)
+    cmd("data-sample", _sealed_sample).add_argument("path")
     cmd("live-readiness", _live_readiness)
     cmd("safeguards-check", _safeguards_check)
     c = cmd("dashboard", _dashboard)
