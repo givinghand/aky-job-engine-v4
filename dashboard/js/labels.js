@@ -4,6 +4,7 @@ const TEXT = {
   COMPANY: "Motor A: şirket siteleri", PLATFORM_AGENT: "Motor B: platform ajanı", OTHER: "Tamamlayıcı: e-posta, toplayıcı, elle", IMPORTED: "Kaynak teslim edildi, henüz okunmadı",
   // postings
   DISCOVERED: "Bulundu", NORMALIZED: "Puan bekliyor", SCORED: "Puanlandı", FILTERED_OUT: "Elendi", REVIEW_REQUIRED: "İnceleme bekliyor", SHORTLISTED: "Uygun", CLOSED: "Kapandı", DUPLICATE: "Mükerrer",
+  LETTER_WRITTEN: "Ön yazı yazıldı", OFFER_RECORDED: "Teklif aldığını not ettin", OFFER_REMOVED: "Teklif işaretini kaldırdın",
   // applications
   TAILORING: "CV hazırlanıyor", DOCUMENTS_READY: "Belgeler hazır", DOCUMENTS_FAILED: "Belge üretilemedi", WAITING_USER_ANSWER: "Cevabını bekliyor", SUBMIT_READY: "Gönderime hazır", SUBMITTING: "Gönderiliyor",
   SUBMITTED_UNVERIFIED: "Sonucu belirsiz", APPLIED_CONFIRMED: "Başvuru doğrulandı", SUBMISSION_FAILED: "Gönderim başarısız", MANUAL_ONLY: "Elle başvuru bekliyor",

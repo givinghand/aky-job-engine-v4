@@ -69,11 +69,12 @@ def test_no_way_for_text_to_become_code():
 
 
 def test_the_panel_writes_through_one_narrow_function_only():
-    """Reading, the person's own session and password, and `aky_owner`: the confirmed steps of the owner (migration 0020)."""
+    """Reading, the person's own session and password, and `aky_owner`: the confirmed steps of the owner (migration 0020)
+    and the note of an offer (migration 0035)."""
     text = "".join(p.read_text(encoding="utf-8") for p in SOURCE if p.suffix == ".js")
     paths = set(re.findall(r"[\"`](/(?:auth|rest|storage)/v1/[\w/$-]*)", text))
     assert paths == {"/auth/v1/token", "/auth/v1/verify", "/auth/v1/user", "/auth/v1/logout",
-                     "/rest/v1/rpc/aky_dashboard", "/rest/v1/rpc/aky_owner", "/rest/v1/rpc/aky_assistant", "/rest/v1/rpc/aky_daily", "/rest/v1/rpc/$", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
+                     "/rest/v1/rpc/aky_dashboard", "/rest/v1/rpc/aky_owner", "/rest/v1/rpc/aky_assistant", "/rest/v1/rpc/aky_daily", "/rest/v1/rpc/aky_offer", "/rest/v1/rpc/$", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
     assert "fetch(" not in text.replace("fetch(SUPABASE_URL + path", "").replace("fetch(e.request)", "").replace(
         "fetch(url, { cache", ""
     )

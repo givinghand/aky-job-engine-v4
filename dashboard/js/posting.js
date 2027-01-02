@@ -75,7 +75,7 @@ export function model(fact, daily) {
 }
 
 export const suitable = (j) => j.status === "SHORTLISTED";
-export const applied = (j) => ["APPLIED_CONFIRMED", "SUBMITTED_UNVERIFIED"].includes(j.application_status) || Boolean(j.reply);
+export const applied = (j) => ["APPLIED_CONFIRMED", "SUBMITTED_UNVERIFIED"].includes(j.application_status) || Boolean(j.reply) || Boolean(j.offer_at);
 export const needsOwner = (j) => ["UNCERTAIN", "BLOCKED"].includes(j.followup) || j.application_status === "SUBMITTED_UNVERIFIED" || Boolean(j.reply && j.reply !== "REJECTION");
 
 // [short name, colour, reason]. The reason is only what the engine recorded; none is made up.
@@ -90,6 +90,7 @@ export function postingStatus(j) {
 }
 
 export function applicationStatus(j) {
+  if (j.offer_at) return ["Teklif alındı", "good"]; // only ever the owner's own word
   if (j.reply === "INTERVIEW") return ["Görüşme aşamasında", "good"];
   if (j.reply === "REJECTION") return ["Olumsuz sonuçlandı", "none"];
   if (j.reply) return ["Yanıt geldi", "warn"];
@@ -252,6 +253,45 @@ export function applicationButtons(api, j) {
     open && report(api, j, "USER_CONFIRMED", "Başvurdum", `"${j.title}" (${j.company}) için başvuruyu tamamladın mı? E-posta onayı açıksa firmaya tek e-posta gider.`),
     j.application_status === "NOT_APPLIED" && report(api, j, "SKIPPED", "Atla", `"${j.title}" (${j.company}) atlansın mı?`, "quiet"),
   ];
+}
+
+// An offer is noted by hand, on an application that went out, and can be taken back.
+export function offerButton(api, j) {
+  if (!applied(j)) return null;
+  const on = !j.offer_at, say = h("span", { class: "say", role: "status" });
+  const b = button(on ? "Teklif aldım" : "Teklif işaretini kaldır", async () => {
+    if (!confirm(on ? `"${j.title}" (${j.company}) için teklif aldın mı?` : `"${j.title}" (${j.company}) için teklif işareti kaldırılsın mı?`)) return;
+    b.disabled = true;
+    try {
+      await api.offer(j.job_id, on);
+      dispatchEvent(new Event("aky-refresh"));
+    } catch (e) { say.textContent = `Kaydedilemedi (${e.code ?? "HATA"}).`; b.disabled = false; }
+  }, "quiet");
+  return [b, say];
+}
+
+// What stands under the posting's own headings, line by line and unchanged. A text without such a heading has no list:
+// nothing is picked out of running prose.
+const HEADINGS = {
+  duties: /^((key |main |your |primary |core |principal )?(responsibilities|duties)( and (duties|accountabilities|responsibilities))?|(key )?accountabilities|what you('|’)?(ll| will) (do|be doing)|your (role|tasks)|(temel )?(sorumluluklar(ınız)?|görev ve sorumluluklar|iş tanımı))$/i,
+  wanted: /^((key |minimum |preferred |required |desired |essential |job )?(requirements|qualifications|skills( and (experience|competencies|qualifications))?|competencies)|qualifications (and|&) (experience|skills)|(skills|experience) (and|&) (qualifications|experience)|what (we('|’)?re looking for|you('|’)?(ll| will) (need|bring))|who you are|about you|(aranan )?(nitelikler|yetkinlikler|özellikler)|genel nitelikler)$/i,
+};
+const OTHER_HEADING = /^(benefits|what we offer|we offer|why (join|us).*|about (us|the (company|role|team|project))|company (description|profile)|how to apply|location|additional information|hakkımızda|yan haklar|sunduklarımız|şirket hakkında|başvuru)$/i;
+const BULLET = /^([•·▪●◦‣*–-]|\d{1,2}[.)])\s*/;
+export function listed(description) {
+  const found = { duties: [], wanted: [] };
+  let open = null;
+  for (const raw of String(description ?? "").split("\n")) {
+    const line = raw.trim().replace(BULLET, "");
+    if (!line) continue;
+    const head = line.replace(/\s*[:：]\s*$/, "").trim();
+    const kind = head.length <= 60 && Object.keys(HEADINGS).find((k) => HEADINGS[k].test(head));
+    if (kind) { open = kind; continue; }
+    // any other heading, or a long paragraph, ends the list
+    if ((head.length <= 60 && (OTHER_HEADING.test(head) || head !== line)) || line.length > 400) { open = null; continue; }
+    if (open && found[open].length < 40) found[open].push(line);
+  }
+  return found;
 }
 
 export const applyLink = (j, text = "İlana git", cls = "main") => {

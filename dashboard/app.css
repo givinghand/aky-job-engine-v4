@@ -288,3 +288,5 @@ table.jobs .plain, table.jobs .main, table.jobs .quiet { min-height: 40px; paddi
 }
 @media (prefers-reduced-motion: reduce) { .busy .i { animation: none; } }
 @media (forced-colors: active) { .bar, .track i { fill: CanvasText; background: CanvasText; } }
+/* the salary line stands as the posting wrote it; in the list only its first two lines */
+table.jobs .pay { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

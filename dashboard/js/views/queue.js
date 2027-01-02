@@ -2,7 +2,7 @@
 import { card, h, note, num, out, when } from "../ui.js";
 import { step } from "./actions.js";
 import { AREAS, CATEGORIES, CHANNELS, DOC, EMPLOYMENT, MODELS, REGIONS, SECTORS, SENIORITY, SIDES, age, applicationButtons, applicationStatus, applied, applyLink, button,
-  copyLetter, countryName, dayOf, docState, download, model, needsOwner, pill, postingStatus, published, saveBytes, sourceName, suitable } from "../posting.js";
+  copyLetter, countryName, dayOf, docState, download, model, needsOwner, offerButton, pill, postingStatus, published, saveBytes, sourceName, suitable } from "../posting.js";
 
 const PAGE = 50;
 const VIEWS = [
@@ -47,6 +47,7 @@ const FACETS = [
   ["channel", "Başvuru kanalı", (j) => CHANNELS[j.channel] ?? "Belirsiz"],
   ["source", "Kaynak", sourceName],
   ["company", "Şirket", (j) => j.company],
+  ["salary", "Maaş bilgisi", (j) => (j.salary ? "İlanda yazıyor" : "Belirtilmemiş")],
   ["employment", "İstihdam türü", (j) => EMPLOYMENT[j.employment_type] ?? "Belirtilmemiş"],
   ["cv", "CV durumu", (j) => DOC[docState(j, "cv")][0]],
   ["cover", "Ön yazı durumu", (j) => DOC[docState(j, "cover")][0]],
@@ -102,7 +103,7 @@ export function filtered(items, f, { view = true } = {}) {
 }
 
 const CSV = [["Uyum", (j) => j.score], ["Şirket", (j) => j.company], ["Pozisyon", (j) => j.title], ["Ülke", (j) => countryName(j.country)], ["Şehir", (j) => j.city ?? j.location],
-  ["Çalışma alanı", (j) => j.areas.map((a) => AREAS[a] ?? a).join(", ")], ["Kıdem", (j) => SENIORITY[j.seniority]], ["Çalışma modeli", (j) => MODELS[j.work_model]],
+  ["Çalışma alanı", (j) => j.areas.map((a) => AREAS[a] ?? a).join(", ")], ["Kıdem", (j) => SENIORITY[j.seniority]], ["İlandaki maaş", (j) => j.salary], ["Çalışma modeli", (j) => MODELS[j.work_model]],
   ["İlan durumu", (j) => postingStatus(j)[0]], ["Başvuru durumu", (j) => applicationStatus(j)[0]], ["Yayın tarihi", published], ["Bulunma", (j) => (j.first_seen_at ?? "").slice(0, 10)],
   ["Kaynak", sourceName], ["İlan bağlantısı", (j) => j.url], ["CV", (j) => DOC[docState(j, "cv")][0]], ["Ön yazı", (j) => DOC[docState(j, "cover")][0]]];
 // A cell that a spreadsheet would run as a formula gets a quote mark in front.
@@ -133,12 +134,14 @@ function row(api, j) {
     cell(0, "lead", h("a", { class: "title", href: `#/ilan/${j.job_id}` }, j.title), h("div", { class: "who" }, j.company, j.is_new && h("span", { class: "badge wait" }, "Yeni")),
       h("div", { class: "src" }, out(j.url, sourceName(j)) ?? h("small", {}, "Kaynak bağlantısı yok"))),
     cell(1, null, h("div", {}, j.city || j.location || "Belirtilmemiş"), country && h("small", {}, country), j.work_model && h("small", {}, MODELS[j.work_model])),
-    cell(2, null, h("div", {}, j.areas.length ? AREAS[j.areas[0]] ?? j.areas[0] : CATEGORIES[j.category] ?? "Belirsiz"), h("small", {}, SENIORITY[j.seniority] ?? j.seniority)),
+    cell(2, null, h("div", {}, j.areas.length ? AREAS[j.areas[0]] ?? j.areas[0] : CATEGORIES[j.category] ?? "Belirsiz"), h("small", {}, SENIORITY[j.seniority] ?? j.seniority),
+      j.salary && h("small", { class: "pay" }, `Maaş: ${j.salary}`)),
     cell(3, "score", h("span", { class: `points ${j.score >= 80 ? "good" : j.score >= 60 ? "wait" : "none"}` }, j.score === null || j.score === undefined ? "–" : num(j.score))),
-    cell(4, "status", h("div", {}, pill(posting, postingTone)), why && h("small", {}, why), h("div", {}, pill(application, tone))),
+    cell(4, "status", h("div", {}, pill(posting, postingTone)), why && h("small", {}, why), h("div", {}, pill(application, tone)),
+      j.link_status === "GONE" && h("small", {}, "Bağlantı kaldırılmış görünüyor")),
     cell(5, "dates", h("div", {}, published(j)), j.first_seen_at && h("small", {}, `Bulundu: ${age(j.first_seen_at)}`)),
     cell(6, null, documents(api, j)),
-    cell(7, "apply", h("div", { class: "row" }, applyLink(j), applicationButtons(api, j))));
+    cell(7, "apply", h("div", { class: "row" }, applyLink(j), applicationButtons(api, j), offers && offerButton(api, j))));
 }
 
 const table = (api, rows) => h("table", { class: "jobs" },
@@ -169,7 +172,7 @@ function facet([k, name, get], items, f, changed) {
   return h("details", { class: "facet" }, h("summary", {}, title), find, h("div", { class: "options" }, options));
 }
 
-let shown = PAGE, asked = "";
+let shown = PAGE, asked = "", offers = false; // offers: the database can keep them
 
 // A link from another page may ask for a view, a search or one posting status. It counts once, not at every redraw.
 function ask(args) {
@@ -254,20 +257,22 @@ function notice(api, on) {
 
 // Every posting the facts name, each with what the list of the day knows about it. A database without the facts yet still
 // shows the list of the day.
-export function merge(facts, daily) {
+export function merge(facts, daily, more = []) {
+  const extra = new Map(more.map(({ job_id, ...x }) => [Number(job_id), x]));
   const mine = new Map(daily.map((d) => [Number(d.job_id), d]));
   const all = (facts ?? []).map((f) => { const d = mine.get(Number(f.job_id)); mine.delete(Number(f.job_id)); return model(f, d); });
-  return [...all, ...[...mine.values()].map((d) => model(null, d))];
+  return [...all, ...[...mine.values()].map((d) => model(null, d))].map((j) => Object.assign(j, extra.get(j.job_id)));
 }
 
 export default {
   path: "basvuru", title: "İlanlar", icon: "list", live: true,
   load: async (api) => {
-    const [daily, queue, facts] = await Promise.all([api.daily(), api.assist("GET", "/v4/assistant/jobs", { limit: "1" }), api.facts()]);
-    return { at: new Date(), data: { ...daily, followup_approved: queue.followup_approved, all: merge(facts?.items, daily.items), facts: facts?.items } };
+    const [daily, queue, facts, more] = await Promise.all([api.daily(), api.assist("GET", "/v4/assistant/jobs", { limit: "1" }), api.facts(), api.portal()]);
+    return { at: new Date(), data: { ...daily, followup_approved: queue.followup_approved, all: merge(facts?.items, daily.items, more?.items), facts: facts?.items, offers: Boolean(more) } };
   },
   render({ data: d }, args, api) {
     ask(args);
+    offers = d.offers;
     return [
       ...board(api, d.all),
       !d.facts && note("Elenen ve inceleme bekleyen ilanlar veritabanı güncellendikten sonra burada görünür."),

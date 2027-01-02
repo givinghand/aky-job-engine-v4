@@ -5,6 +5,7 @@ import json
 import os
 import re
 
+import psycopg
 import pytest
 from conftest import STUB_PDF
 from test_assistant import world  # noqa: F401
@@ -271,3 +272,102 @@ def test_the_letter_of_an_application_that_went_out_cannot_be_changed(portal):
     assert page.get_by_label("Ön yazı metni").get_attribute("readonly") is not None
     assert page.get_by_role("button", name="Kaydet", exact=True).count() == 0
     page.get_by_text("gönderilen belgenin metni değiştirilmez").wait_for()
+
+
+def test_a_salary_is_only_what_the_posting_states(portal):
+    _, _, conn = portal
+    said = {
+        "Salary: €60,000 - €70,000 per year": "Salary: €60,000 - €70,000 per year",
+        "Great team.\nCompensation is 5,000 AED monthly. Apply now.": "Compensation is 5,000 AED monthly.",
+        "Maaş: 120.000 TL net": "Maaş: 120.000 TL net",
+        "£55,000 per annum plus car": "£55,000 per annum plus car",
+        "We deliver a $500 million project. Competitive salary.": None,
+        "Yıllık ciro 2 milyar TL. Maaş görüşmede belirlenir.": None,
+        "Manage a budget of USD 40,000 per month": None,
+        "Competitive salary and benefits": None,
+        "5+ years of experience": None,
+    }
+    for text, line in said.items():
+        assert conn.execute("select aky.posting_salary(%s) as r", (text,)).fetchone()["r"] == line, text
+
+
+def test_salary_company_site_and_lists_are_shown_and_missing_ones_said_so(portal):
+    start, url, conn = portal
+    first, second = open_jobs(conn)[:2]
+    conn.execute(
+        "update job_postings set description = %s where id = %s",
+        (
+            "Responsibilities:\n• Build the schedule\n• Report progress\nRequirements\n- Primavera P6\nBenefits\nLunch\n"
+            "Salary: €60,000 per year",
+            first,
+        ),
+    )
+    conn.execute("update job_postings set description = 'A short text without headings.' where id = %s", (second,))
+    conn.execute(
+        "update companies set canonical_domain = case when id = (select company_id from job_postings where id = %s) "
+        "then 'invented.example.com' end",
+        (first,),
+    )
+    conn.commit()
+    page = start()
+    page.goto(f"{url}#/ilan/{first}")
+    ready(page)
+    lists = page.locator("#beklentiler")
+    assert lists.locator("ul").nth(0).locator("li").all_inner_texts() == ["Build the schedule", "Report progress"]
+    assert lists.locator("ul").nth(1).locator("li").all_inner_texts() == ["Primavera P6"]
+    facts_ = page.locator("#bilgiler").inner_text()
+    assert "Salary: €60,000 per year" in facts_
+    if OUT:
+        page.screenshot(path=f"{OUT}/ilan-maas-sorumluluk.png", full_page=True)
+    assert page.get_by_role("link", name="Şirketin sitesi").get_attribute("href") == "https://invented.example.com"
+    page.goto(f"{url}#/ilan/{second}")
+    ready(page)
+    assert "ayrı bir sorumluluk başlığı bulunamadı" in page.locator("#beklentiler").inner_text()
+    facts_ = page.locator("#bilgiler").inner_text()
+    assert "Belirtilmemiş" in facts_ and "Şirket sitesi: kayıtlı değil." in facts_
+
+    page.goto(f"{url}#/basvuru")
+    ready(page)
+    page.locator("details.filters > summary").click()
+    page.locator("details.facet", has_text="Maaş bilgisi").locator("summary").click()
+    page.get_by_role("checkbox", name="İlanda yazıyor").check()
+    assert page.locator("table.jobs tbody tr").count() == 1
+    assert "Maaş: Salary: €60,000 per year" in page.locator(f"tr[data-job='{first}']").inner_text()
+
+
+def test_an_offer_is_the_owners_own_note_and_can_be_taken_back(portal):
+    start, url, conn = portal
+    job = open_jobs(conn)[0]
+    page = start()
+    page.goto(f"{url}#/ilan/{job}")
+    ready(page)
+    assert page.get_by_role("button", name="Teklif aldım").count() == 0  # not before an application
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Başvurdum").click()
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Teklif aldım").click()
+    page.locator(".hero .badge", has_text="Teklif alındı").wait_for()
+    assert conn.execute("select job_id from job_offers").fetchone()["job_id"] == job
+    page.goto(f"{url}#/basvuru")
+    ready(page)
+    page.get_by_role("button", name="Başvurulanlar").click()
+    assert "Teklif alındı" in page.locator(f"tr[data-job='{job}']").inner_text()
+    page.once("dialog", lambda d: d.accept())
+    page.locator(f"tr[data-job='{job}']").get_by_role("button", name="Teklif işaretini kaldır").click()
+    page.locator(f"tr[data-job='{job}']").get_by_role("button", name="Teklif aldım").wait_for()
+    assert conn.execute("select count(*) as n from job_offers").fetchone()["n"] == 0
+    codes = conn.execute(
+        "select event_code from audit_log where event_code like 'OFFER%' order by event_code"
+    ).fetchall()
+    assert [r["event_code"] for r in codes] == ["OFFER_RECORDED", "OFFER_REMOVED"]
+
+
+def test_nobody_else_reads_or_writes_what_the_panel_adds(portal):
+    _, _, conn = portal
+    job = open_jobs(conn)[0]
+    for call in ("select public.aky_portal()", f"select public.aky_offer({job}, true)"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+            conn.execute(call)
+    if conn.execute("select 1 from pg_roles where rolname = 'anon'").fetchone():
+        for fn in ("public.aky_portal()", "public.aky_offer(bigint, boolean)"):
+            assert not conn.execute("select has_function_privilege('anon', %s, 'execute') as r", (fn,)).fetchone()["r"]
