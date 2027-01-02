@@ -85,6 +85,10 @@ def report(conn: Conn, store: Storage) -> dict[str, Any]:
         ),
         "status": spread("status"),
         "work_area": spread("work_area"),
+        "open_postings": {
+            k: dict(Counter(str(r.get(k)) for r in open_).most_common())
+            for k in ("work_area", "seniority", "country", "validation_status")
+        },
         "seniority": spread("seniority"),
         "country": spread("country"),
         "work_model": spread("work_model"),
