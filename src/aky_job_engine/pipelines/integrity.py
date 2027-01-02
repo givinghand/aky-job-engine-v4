@@ -18,20 +18,15 @@ from ..adapters import documents as docs
 from ..adapters.storage import Storage
 from ..database import Conn
 from ..settings import Settings
-from . import compose, validate
+from . import compose, cv_score, validate
+from .letters import MECHANICAL, quality
 from .requirements import extract
 
 REPORT = "reports/document_integrity_audit.json"
 WORDS = (300, 450)
-MECHANICAL = (
-    "the role as you describe it turns on",
-    "this is the part of my record that answers it most directly",
-    "further experience supports the same work",
-    "on the technical side, my systems are as follows",
-)
 # every open posting the owner can still apply to, with the newest pack that is on offer
 OFFERED = """select a.job_id, j.title, j.description, j.location, c.legal_name as company, v.id as variant, v.version, v.storage_keys,
-       v.file_hashes, v.master_sha256, v.letter_text, v.created_at,
+       v.file_hashes, v.master_sha256, v.letter_text, v.letter_language, v.created_at,
        coalesce(sc.role_family, 'PROJECT_CONTROLS_PMO') as role_family
     from assisted_jobs() a join job_postings j on j.id = a.job_id join companies c on c.id = j.company_id
     left join lateral (select * from cv_variants x where x.job_id = a.job_id and x.passed and x.files_deleted_at is null
@@ -79,6 +74,18 @@ def _why(found: dict[str, list[tuple[int, str]]], seen: dict[int, dict[str, Any]
             }
         )
     return out
+
+
+def _spread(got: list[int]) -> dict[str, int]:
+    if not got:
+        return {}
+    return {
+        "lowest": min(got),
+        "average": round(sum(got) / len(got)),
+        "highest": max(got),
+        "under_70": sum(x < 70 for x in got),
+        "90_or_more": sum(x >= 90 for x in got),
+    }
 
 
 def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
@@ -149,6 +156,11 @@ def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
             if _flat(shown) not in _flat(text):
                 problems.append("LETTER_WITHOUT_ITS_TITLE")
         letter = row["letter_text"] or ""
+        doc = compose.cv(row["role_family"], req, s, title, posting)
+        scores: dict[str, Any] = {"cv": cv_score.score(doc, req, f"{title}\n{posting}", problems)}
+        if letter:
+            language = row["letter_language"] or "en"
+            scores["letter"] = quality(letter, row["company"], shown, req, language, f"{title}\n{posting}")
         if not letter:
             problems.append("NO_LETTER_TEXT")
         else:
@@ -171,6 +183,7 @@ def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
                 "sha256": {k: hashes.get(k) for k in ("cv_pdf", "cover_letter_pdf")},
                 "built_at": row["created_at"].isoformat(),
                 "letter_words": len(letter.split()),
+                "scores": scores,
                 "status": "OK" if not problems else "FAILED",
                 "problems": sorted(set(problems)),
             }
@@ -184,6 +197,9 @@ def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
         "problems": dict(sorted(bad.items())),
         "identical": {k: _same(v) for k, v in same.items()},
         "shared_by_different_postings": _why(same["letter_text"], seen),
+        "scores": {
+            k: _spread([e["scores"][k]["score"] for e in entries if k in e.get("scores", {})]) for k in ("cv", "letter")
+        },
     }
     report = json.dumps({"counts": counts, "postings": entries}, ensure_ascii=False, indent=1)
     store.put(REPORT, report.encode(), "application/json")

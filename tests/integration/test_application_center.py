@@ -56,6 +56,7 @@ def test_every_prepared_posting_gets_a_checked_letter_and_the_pack_can_be_made_a
     assert set(audit["problems"]) <= {"LETTER_LENGTH_OUTSIDE_300_450"}
     assert audit["identical"]["cv"]["postings"] == audit["identical"]["letter"]["postings"] == 0
     assert "Acme" not in json.dumps(audit) and b'"job_id"' in store.get(integrity.REPORT)
+    assert audit["scores"]["cv"]["highest"] <= 100 and audit["scores"]["letter"]["lowest"] > 0
     assert enrich.run(conn, settings, store)["letters"] == 0
     assert (
         db.scalar(

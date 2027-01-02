@@ -17,7 +17,7 @@ from ..models import Line
 from ..settings import Settings, config, data
 from ..state.idempotency import enqueue, fail, finish, lease
 from ..state.transitions import transition
-from . import compose, letters, validate
+from . import compose, cv_score, letters, validate
 from .classify import FULL_TEXT, version
 from .requirements import SKILLS, extract
 
@@ -136,6 +136,7 @@ def render(s: Settings, title: str, company: str, text: str, family: str, letter
         "terms_without_experience": doc.focus_terms,
         "keyword_coverage": round(len(req.matched) / max(1, len(req.matched) + len(req.gaps)), 3),
     }
+    report["quality"] = cv_score.score(doc, req, f"{title}\n{text}", errors, report["over_word_budget"])
     lines = [*doc.role_note, *doc.impacts, *(b for r in doc.roles for b in r.bullets), *letter]
     files = {
         "cv_pdf": (pdf, PDF),
