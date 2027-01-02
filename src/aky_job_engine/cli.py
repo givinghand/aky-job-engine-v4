@@ -286,6 +286,13 @@ def _gmail_check(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str,
     return {"own_mail_attachments_readable": Gmail().newest_with_attachment()}
 
 
+def _document_audit(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.storage import storage
+    from .pipelines import integrity
+
+    return integrity.run(conn, s, storage(s))
+
+
 def _inbox(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import Gmail, configured
     from .pipelines import daily, manual
@@ -753,6 +760,7 @@ def parser() -> argparse.ArgumentParser:
     cmd("alert-shapes", _alert_shapes)
     cmd("source-report", _source_report)
     cmd("source-import", _source_import)
+    cmd("document-audit", _document_audit)
     cmd("source-key", _source_key)
     cmd("source-upload", _source_upload).add_argument("path")
     cmd("answers-upload", _answers_upload).add_argument("path")
