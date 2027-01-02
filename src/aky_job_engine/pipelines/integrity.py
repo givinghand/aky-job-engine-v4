@@ -198,6 +198,7 @@ def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
         "problems": dict(sorted(bad.items())),
         "identical": {k: _same(v) for k, v in same.items()},
         "shared_by_different_postings": _why(same["letter_text"], seen),
+        "cv_shared_by_different_postings": _why(same["cv_text"], seen),
         "scores": {
             k: _spread([e["scores"][k]["score"] for e in entries if k in e.get("scores", {})]) for k in ("cv", "letter")
         },
