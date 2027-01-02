@@ -138,3 +138,22 @@ def test_the_sample_is_readable_only_with_the_private_key(conn):
     )
     rows = json.loads(gzip.decompress(Fernet(secret).decrypt(body.encode())))
     assert len(rows) == 3 and rows[0]["title"] and rows[0]["description"].startswith("planning")
+
+
+def test_facts_read_the_cases_the_sample_check_found_wrong():
+    assert facts.work_area("Subcontracting Buyer", "Supporto agli approvvigionamenti")[0] == "PROCUREMENT"
+    assert facts.work_area("Project Manager (Consultancy)", "consultancy consulting advice")[0] == "PROJECT_MANAGEMENT"
+    assert facts.work_area("Project Engineer", "planning and more planning")[0] == "PROJECT_MANAGEMENT"
+    assert facts.work_area("Senior Project Engineer BMS/SCADA", "design management, design manager")[0] == (
+        "ENGINEERING_MANAGEMENT"
+    )
+    assert facts.level("Tender Co-Ordinator") == "SPECIALIST"
+    assert facts.level("Stagiaire PMO") == "ENGINEER"
+    assert facts.employment("Stagiaire PMO", None, "") == "INTERNSHIP"
+    assert facts.employment("Project Manager", None, "open to discussing part time and hybrid") is None
+    assert facts.employment("Planner", None, "This is a part time position") == "PART_TIME"
+    assert facts.place("London", "Commercial Cost Manager - Norway") == ("NO", None)
+    assert facts.work_model(None, "Glasgow", "Planner", "Work Pattern: Hybrid") == "HYBRID"
+    assert facts.work_model(None, "Crawley", "Engineer", "Telework Type: Full-Time Office/Project") == "ONSITE"
+    assert "INFRASTRUCTURE" not in facts.industries("X", "Paralegal", "AI infrastructure. AI infrastructure.")
+    assert classify.prefilter("Stagiaire PMO") == classify.prefilter("Paralegal, Procurement") == "UNRELATED_FUNCTION"

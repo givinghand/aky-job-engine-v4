@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from ..database import Conn
 from . import enrich
 
-VERSION = "facts-3"
+VERSION = "facts-4"
 
 
 def plain(text: str) -> str:
@@ -30,10 +30,11 @@ AREAS: dict[str, str] = {
     "TECHNICAL_OFFICE": r"technical office|teknik ofis",
     "ENGINEERING_MANAGEMENT": r"engineering manag|design manag|muhendislik (yonetici|mudur)|tasarim (yonetici|mudur|koordina)|technical (manager|director)|teknik mudur",
     "CONSTRUCTION_MANAGEMENT": r"construction manag|site manag|santiye (sef|mudur)|insaat mudur|saha (sef|mudur)",
-    "PROCUREMENT": r"procurement|purchas|satin ?alma|tedarik|subcontracts? (manag|admin|lead)|taseron yonet",
+    "PROCUREMENT": r"procurement|purchas|satin ?alma|tedarik|subcontracts? (manag|admin|lead)|taseron yonet|\bbuyer\b|"
+    r"approvvigionament|acheteur",
     "SUPERVISION": r"supervision|kontrolluk|clerk of works|resident engineer",
     "CONSULTANCY": r"consult|advis|danisman|musavir|owner'?s engineer",
-    "ASRS_AUTOMATION": r"as/?rs|warehouse automation|intralogist|intralojisti|material handling|otomatik depo|depo otomasyon|industrial automation|endustriyel otomasyon|conveyor|\bscada\b",
+    "ASRS_AUTOMATION": r"as/?rs|warehouse automation|intralogist|intralojisti|material handling|otomatik depo|depo otomasyon|industrial automation|endustriyel otomasyon|conveyor",
     "PROJECT_MANAGEMENT": r"project (manag|lead|director|coordinat)|program(me)? (manag|director)|proje (yonet|mudur|koordina)",
 }
 INDUSTRIES: dict[str, str] = {
@@ -41,11 +42,11 @@ INDUSTRIES: dict[str, str] = {
     "DATA_CENTRE": r"data cent(er|re)|veri merkezi",
     "RAIL_METRO": r"\brail(way)?\b|\bmetro\b|demiryolu|rayli sistem",
     "ENERGY": r"\benergy\b|enerji|power plant|santral|renewable|yenilenebilir|substation|\bsolar\b|\bwind farm",
-    "INFRASTRUCTURE": r"infrastructure|altyapi|highway|otoyol|\bbridge|kopru|tunnel|tunel|airport|havalimani|\bport\b",
+    "INFRASTRUCTURE": r"(?<!\bai )(?<!\bit )(?<!cloud )(?<!data )(?<!digital )(?<!technology )infrastructure|altyapi|highway|otoyol|\bbridge|kopru|tunnel|tunel|airport|havalimani|\bport\b",
     "LOGISTICS_WAREHOUSE": r"logistics|lojistik|warehouse|\bdepo\b",
     "INDUSTRIAL": r"industrial (plant|facilit|project)|endustriyel (tesis|proje)|fabrika|manufacturing|factory|petrochemical|process plant",
     "EPC": r"\bepcm?\b",
-    "BUILDINGS": r"\bbuildings?\b|ustyapi|residential|konut|high-?rise|hotel|\botel\b|hospital|hastane|mixed[- ]use|fit-?out",
+    "BUILDINGS": r"\bbuildings\b|\bbuilding (projects?|construction|works|services)|ustyapi|residential|konut|high-?rise|hotel|\botel\b|hospital|hastane|mixed[- ]use|fit-?out",
     "CONSULTANCY": r"consultancy|consulting|danismanlik|musavirlik",
 }
 # country code: names and cities found in posting locations
@@ -120,6 +121,17 @@ CITIES: dict[str, str] = {
     "Muğla": r"mugla|bodrum",
     "Hatay": r"hatay|iskenderun",
     "London": r"london",
+    "Glasgow": r"glasgow",
+    "Edinburgh": r"edinburgh",
+    "Birmingham": r"birmingham",
+    "Bristol": r"bristol",
+    "Leeds": r"leeds",
+    "Liverpool": r"liverpool",
+    "Newcastle": r"newcastle",
+    "Brighton": r"brighton",
+    "Crawley": r"crawley",
+    "Abingdon": r"abingdon",
+    "Nanterre": r"nanterre",
     "Manchester": r"manchester",
     "Dublin": r"dublin",
     "Berlin": r"berlin",
@@ -151,14 +163,23 @@ US_STATE = re.compile(
 )
 LEVELS = {"SUPERVISOR": "LEAD_CHIEF", "JUNIOR": "ENGINEER"}
 # Titles that name a job but no rank.
-PROFESSIONAL = r"planner|scheduler|analyst|consultant|coordinator|estimator|surveyor|advis[eo]r|officer|administrator|koordinator|danisman"
+PROFESSIONAL = r"planner|scheduler|analyst|consultant|co-?ordinator|buyer|paralegal|estimator|surveyor|advis[eo]r|officer|administrator|koordinator|danisman"
+
+
+INTERN = r"\bintern(ship)?\b|stajyer|stagiaire|praktikant"
 
 
 def work_area(title: str, text: str) -> tuple[str, list[str]]:
     t, body = plain(title), plain(text)
     scores = {n: 5 * len(re.findall(p, t)) + min(4, len(re.findall(p, body))) for n, p in AREAS.items()}
+    named = {n for n, p in AREAS.items() if re.search(p, t)}
+    if "PROJECT_MANAGEMENT" in named and "CONSULTANCY" in named:
+        scores["CONSULTANCY"] -= 5 * len(re.findall(AREAS["CONSULTANCY"], t))  # "(Consultancy)" says for whom
     best = max(scores, key=lambda n: scores[n])
-    if not scores[best] or (not any(re.search(p, t) for p in AREAS.values()) and scores[best] < 3):
+    if not named and "project engineer" in t:
+        # The title names no area: design leadership or delivery, whatever words the text repeats.
+        best = "ENGINEERING_MANAGEMENT" if len(re.findall(r"design manag", body)) >= 2 else "PROJECT_MANAGEMENT"
+    elif not scores[best] or (not named and scores[best] < 3):
         return "OTHER", []
     return best, sorted((n for n, v in scores.items() if n != best and v >= 3), key=lambda n: -scores[n])[:3]
 
@@ -170,6 +191,8 @@ def industries(company: str, title: str, text: str) -> list[str]:
 
 
 def level(title: str) -> str:
+    if re.search(INTERN, plain(title)):
+        return "ENGINEER"
     got = enrich.seniority(title)
     if got == "UNKNOWN":
         if re.search(r"superintendent|supervisor|foreman", plain(title)):
@@ -179,20 +202,25 @@ def level(title: str) -> str:
     return LEVELS.get(got, got)
 
 
-def place(location: str) -> tuple[str | None, str | None]:
+def place(location: str, title: str = "") -> tuple[str | None, str | None]:
     """Country and city of the first place named. Several countries in one line: the one written first."""
     text = plain(location)
     hits = [(m.start(), code) for code, p in PLACES.items() if (m := re.search(p, text))]
     country = min(hits)[1] if hits else ("US" if US_STATE.search(location) else None)
     cities = [(m.start(), name) for name, p in CITIES.items() if (m := re.search(p, text))]
-    return country, min(cities)[1] if cities else None
+    city = min(cities)[1] if cities else None
+    # "Cost Manager - Norway" listed in the London office: the title says where the work is.
+    if m := re.search(r"\s[-\u2013|,]\s*([a-z ]+)$", plain(title)):
+        named = next((code for code, p in PLACES.items() if re.fullmatch(f"(?:{p})", m[1].strip())), None)
+        if named and country and named != country:
+            return named, None
+    return country, city
 
 
 def employment(title: str, workplace: str | None, text: str) -> str | None:
     head, body = plain(f"{title} {workplace or ''}"), plain(text)
     for name, p in (
-        ("INTERNSHIP", r"\bintern(ship)?\b|stajyer"),
-        ("PART_TIME", r"part[- ]?time|yari zamanli"),
+        ("INTERNSHIP", INTERN),
         ("TEMPORARY", r"temporary|gecici (pozisyon|sureli)|maternity cover"),
         (
             "CONTRACT",
@@ -202,6 +230,12 @@ def employment(title: str, workplace: str | None, text: str) -> str | None:
     ):
         if re.search(p, head) or re.search(p, body):
             return name
+        # "Open to discussing part time" is an offer, not the job: the text must say it of the position.
+        if name == "INTERNSHIP" and (
+            re.search(r"part[- ]?time|yari zamanli", head)
+            or re.search(r"part[- ]?time (position|role|job|contract|basis)|employment type:? part|yari zamanli", body)
+        ):
+            return "PART_TIME"
     return None
 
 
@@ -213,11 +247,18 @@ UNITS = {"minute": 0.0007, "dakika": 0.0007, "hour": 1 / 24, "saat": 1 / 24, "da
 TEXT_MODELS = (
     (
         "HYBRID",
-        r"hybrid (work|working|role|position|model|arrangement|schedule|setup)|(work|working) (in a )?hybrid|hibrit (calisma|model)",
+        r"hybrid (work|working|role|position|model|arrangement|schedule|setup)|(work|working) (in a )?hybrid|hibrit (calisma|model)|"
+        r"(work (model|pattern|arrangement)|location)\s*:\s*-?\s*hybrid",
     ),
     (
         "REMOTE",
-        r"(fully|100%) remote|remote[- ](position|role|working arrangement)|(position|role) is remote|uzaktan calisma",
+        r"(fully|100%) remote|remote[- ](position|role|working arrangement)|(position|role) is remote|uzaktan calisma|"
+        r"(work (model|pattern|arrangement)|location)\s*:\s*-?\s*remote",
+    ),
+    (
+        "ONSITE",
+        r"telework type\s*:\s*full-?time office|(work (model|pattern|arrangement)|location)\s*:\s*-?\s*on-?site|"
+        r"(position|role) is (fully )?(on-?site|based full-?time in)",
     ),
 )
 
@@ -271,7 +312,7 @@ def run(conn: Conn) -> dict[str, int]:
     for r in rows:
         title, text, where = r["title"], r["description"] or "", r["location"] or ""
         area, tags = work_area(title, text)
-        country, city = place(where)
+        country, city = place(where, title)
         values.append(
             (area, tags, industries(r["company"], title, text), level(title), country, city,
              employment(title, r["workplace_type"], text), enrich.side(where),
