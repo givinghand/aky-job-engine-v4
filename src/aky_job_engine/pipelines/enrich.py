@@ -227,8 +227,8 @@ def numbers(conn: Conn) -> dict[str, Any]:
         from assisted_jobs() a join job_postings j on j.id = a.job_id
         left join lateral (select * from cv_variants c where c.job_id = a.job_id and c.passed and c.files_deleted_at is null
           and c.storage_keys <> '{}' order by version desc limit 1) v on true where a.application_status = 'NOT_APPLIED')"""
-    totals = (  # noqa: S608
-        base
+    totals = (
+        base  # noqa: S608
         + """ select count(*) as open, count(*) filter (where documents_ready) as cv, count(letter_text) as letters,
         count(*) filter (where letter_language = 'tr') as letters_tr,
         count(*) filter (where letter_info->'errors' <> '[]') as letters_refused,
