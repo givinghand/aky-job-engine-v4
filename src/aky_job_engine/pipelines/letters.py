@@ -158,14 +158,58 @@ def _cap(text: str) -> str:
     return {"i": "İ", "ı": "I"}.get(text[:1], text[:1].upper()) + text[1:]
 
 
+_COUNTRIES = dict(
+    TR="Türkiye", GB="the United Kingdom", IE="Ireland", DE="Germany", NL="the Netherlands", FR="France", ES="Spain",
+    PT="Portugal", IT="Italy", BE="Belgium", SE="Sweden", NO="Norway", DK="Denmark", FI="Finland", PL="Poland",
+    AT="Austria", CH="Switzerland", GR="Greece", RO="Romania", RS="Serbia", AE="the United Arab Emirates", QA="Qatar",
+    SA="Saudi Arabia", OM="Oman", KW="Kuwait", BH="Bahrain", EG="Egypt", IQ="Iraq", AZ="Azerbaijan", KZ="Kazakhstan",
+    UZ="Uzbekistan",
+)  # fmt: skip
+
+# the kind of work a posting says it is about; named twice or more, so that a passing word does not count
+_FIELDS = (
+    ("data centres", r"data cent(er|re)"),
+    ("rail", r"\brail|\bmetro\b"),
+    ("airports", r"airport"),
+    ("water", r"wastewater|water (treatment|infrastructure|utilit)"),
+    ("energy", r"renewable|power (plant|generation|station)|\benergy\b"),
+    ("oil and gas", r"oil (and|&) gas|petrochem"),
+    ("nuclear", r"nuclear"),
+    ("life sciences", r"pharma|life science"),
+    ("residential building", r"residential"),
+    ("roads and bridges", r"highway|bridge"),
+    ("manufacturing facilities", r"manufacturing|factory"),
+    ("healthcare", r"hospital\b|healthcare"),
+    ("hotels", r"\bhotels?\b|hospitality"),
+    ("ports and marine works", r"marine|harbour|\bports?\b"),
+    ("giga-projects", r"giga[- ]?project"),
+)
+
+
+def fields_of(text: str) -> list[str]:
+    counted = ((len(re.findall(p, text, re.I)), name) for name, p in _FIELDS)
+    return [name for n, name in sorted(counted, key=lambda x: -x[0]) if n > 1][:3]
+
+
 def place_of(location: str) -> str:
-    """The posting's place as a letter can name it, or nothing when the field is not one plain place."""
+    """The posting's place as a letter can name it, or nothing when the field names none that is known."""
     got = re.sub(r"\([^)]*\)", " ", location)  # "(On-site)", "(Hybrid)"
     got = re.sub(r"(?i)[\s,\u2013-]*\b(on-?site|hybrid|hibrit)\b", " ", got)
     got = " ".join(got.split()).strip(" ,-\u2013")
-    if not got or len(got) > 60 or re.search(r"[;|/\d()]|remote|multiple|various|flexible|uzaktan", got, re.I):
+    if got and len(got) <= 60 and not re.search(r"[;|/\d()]|remote|multiple|various|flexible|uzaktan", got, re.I):
+        return got
+    # a list, a code or a long address: the countries it names, in the order written
+    from .facts import CITIES, PLACES, plain
+
+    text = plain(location)
+    hits = sorted((m.start(), code) for code, p in PLACES.items() if code in _COUNTRIES and (m := re.search(p, text)))
+    countries = [_COUNTRIES[code] for _, code in hits]
+    if not 0 < len(countries) <= 3:
         return ""
-    return got
+    cities = [name for name, p in CITIES.items() if re.search(p, text)]
+    if len(countries) == 1 and len(cities) == 1:
+        return f"{cities[0]}, {countries[0]}"
+    return _join(countries)
 
 
 def _english(company: str, title: str, family: str, req: Requirements, text: str, place: str) -> list[Line]:
@@ -196,6 +240,12 @@ def _english(company: str, title: str, family: str, req: Requirements, text: str
                 lead = "Other parts of my record bear on this role as well."
             out.append(Line(f"{lead} {said}", [f["fact_id"] for f in part]))
         use = f" I would draw on {_join(tools)} where your team uses them." if tools else ""
+        fields = fields_of(text)
+        use += (
+            f" Your description places the work in {_join(fields)}, and I would fit the controls to that."
+            if fields
+            else ""
+        )
         out.append(
             Line(
                 f"In the {title} role at {company}{f' in {place}' if place else ''} I would aim for {track.offer_en}.{use} I would first learn your "
