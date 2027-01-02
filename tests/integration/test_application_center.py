@@ -1,11 +1,13 @@
 """The detailed letter, its score, category and seniority, and the owner's own wording."""
 
+import json
+
 import demo
 import pytest
 
 from aky_job_engine import database as db
 from aky_job_engine.adapters.storage import storage
-from aky_job_engine.pipelines import classify, compose, enrich, letters, packs, tailor
+from aky_job_engine.pipelines import classify, compose, enrich, integrity, letters, packs, tailor
 from aky_job_engine.pipelines.requirements import extract
 
 TR_TEXT = (
@@ -48,6 +50,12 @@ def test_every_prepared_posting_gets_a_checked_letter_and_the_pack_can_be_made_a
         and sum(page["category"].values()) == page["open"]
     )
     assert packs.check(conn, settings, store) == {"SAME_FILES": built}
+    audit = integrity.run(conn, settings, store)
+    assert audit["with_documents"] == built
+    # the example profile writes shorter letters than the bounds, everything about identity holds
+    assert set(audit["problems"]) <= {"LETTER_LENGTH_OUTSIDE_300_450"}
+    assert audit["identical"]["cv"]["postings"] == audit["identical"]["letter"]["postings"] == 0
+    assert "Acme" not in json.dumps(audit) and b'"job_id"' in store.get(integrity.REPORT)
     assert enrich.run(conn, settings, store)["letters"] == 0
     assert (
         db.scalar(

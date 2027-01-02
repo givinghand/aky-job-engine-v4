@@ -10,7 +10,7 @@ on:
         description: What to do
         type: choice
         required: true
-        options: [doctor, alert-shapes, survey, source-report, queue, process, outreach, inbox, gmail-check, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-application-scope, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, bridge-test, bridge-auth-test, bridge-batch-test, bridge-chain-test, source-import, source-key, source-upload, answers-upload, letter-upload, operations, counters, dashboard-invite, dashboard-revoke, dashboard-check, live-readiness, safeguards-check, motor-status, motor-on, motor-off, motor-limit, motor-run, cv-status, cv-check, cv-storage-test, cv-restore, cv-hold, cv-release, cv-archive-again, stop, resume]
+        options: [doctor, document-audit, alert-shapes, survey, source-report, queue, process, outreach, inbox, gmail-check, reconcile, receipt, receipt-seen-by-me, not-submitted, shortlist, reject, set-domain, init-storage, approve-application-scope, approve-outreach-tr, scheduler-on, scheduler-off, scheduler-status, engine-status, engine-switch, check-profile, bridge-check, bridge-test, bridge-auth-test, bridge-batch-test, bridge-chain-test, source-import, source-key, source-upload, answers-upload, letter-upload, operations, counters, dashboard-invite, dashboard-revoke, dashboard-check, live-readiness, safeguards-check, motor-status, motor-on, motor-off, motor-limit, motor-run, cv-status, cv-check, cv-storage-test, cv-restore, cv-hold, cv-release, cv-archive-again, stop, resume]
       id:
         description: Application id (receipt, receipt-seen-by-me, not-submitted), job id (shortlist, reject, cv-restore, cv-hold, cv-release) or company id (set-domain)
         type: string
@@ -70,7 +70,7 @@ jobs:
           ID=$(field id); VALUE=$(field value); CONFIRM=$(field confirm); MAX_PER_DAY=$(field max_per_day)
           cli="python -m aky_job_engine.cli"
           case "$OP" in
-            doctor|alert-shapes|survey|source-report|process|outreach|inbox|gmail-check|reconcile|stop|resume|queue|bridge-check|bridge-test|bridge-auth-test|bridge-batch-test|bridge-chain-test|source-import|source-key|operations|counters|check-profile|live-readiness|safeguards-check) $cli "$OP" ;;
+            doctor|document-audit|alert-shapes|survey|source-report|process|outreach|inbox|gmail-check|reconcile|stop|resume|queue|bridge-check|bridge-test|bridge-auth-test|bridge-batch-test|bridge-chain-test|source-import|source-key|operations|counters|check-profile|live-readiness|safeguards-check) $cli "$OP" ;;
             source-upload|answers-upload|letter-upload) printf '%s' "$VALUE" > "$RUNNER_TEMP/sealed"; $cli "$OP" "$RUNNER_TEMP/sealed" ;;
             cv-status|cv-check|cv-storage-test) $cli cv "${OP#cv-}" ;;
             cv-restore|cv-hold|cv-release|cv-archive-again) $cli cv "${OP#cv-}" --job "$ID" ;;
