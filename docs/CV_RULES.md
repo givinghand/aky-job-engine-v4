@@ -15,3 +15,5 @@ Ana CV'nin kapağı ve iki gövde sayfasındaki her cümle, başlık, tarih ve u
 ## Biçim
 
 Kapak ve iki gövde sayfası. Inter 10 punto, uzun terim listesinde en az 9,5. Dosya adı `[Ad]_[Şirket]_[Unvan]_J[ilan no]_CV.pdf` ve `..._Cover_Letter.pdf`. Panel ve eklenti bir dosyayı kaydetmeden önce yolunun o ilana ait olduğunu ve parmak izini denetler. Word kopyası yalnız gövdeyi içerir ve sadece portal Word isterse kullanılır. Kelime sınırı uyarı olarak izlenir (`over_word_budget`).
+
+Aynı tür iki ilan aynı sırayı almasın diye, gerçek kayıtların sırasında ilanın kendi metniyle ortak kelimeler ve (yönetici ilanlarında) ekip yönetilen işler de sayılır; ön yazı ilanın yerini adıyla anar. Hiçbir iddia eklenmez. Metni aynı olan ilanların belgesi aynı kalabilir.

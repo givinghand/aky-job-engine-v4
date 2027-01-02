@@ -97,3 +97,20 @@ def test_the_english_letter_passes_the_gate_for_every_family(family):
     lines, _ = letters.compose_letter("Acme", "Manager", family, req, text)
     assert letters.checked(lines, "Acme", "Manager") == []
     assert 220 <= sum(len(x.text.split()) for x in lines) <= 450
+
+
+def test_two_postings_of_one_kind_of_work_do_not_get_one_letter():
+    base = "Project controls, cost reporting, Primavera P6 schedules, tender evaluation and risk management."
+    req = extract("Project Controls Manager", base)
+    one, _ = letters.compose_letter(
+        "Acme", "Project Controls Manager", "PROJECT_CONTROLS_PMO", req, base, "Doha, Qatar"
+    )
+    two, _ = letters.compose_letter("Acme", "Project Controls Manager", "PROJECT_CONTROLS_PMO", req, base, "Leeds, UK")
+    assert "in Doha, Qatar" in letters.plain(one) and letters.plain(one) != letters.plain(two)
+    assert letters.place_of("London; Paris") == letters.place_of("Remote") == ""
+    facts = [
+        {"fact_id": "a", "text": "Recorded subcontractor variations", "tags": []},
+        {"fact_id": "b", "text": "Led the tunnel commissioning team", "tags": []},
+    ]
+    weights = compose.posting_weight(facts, "Commissioning Manager", "Tunnel commissioning works")
+    assert weights["b"] > weights["a"]
