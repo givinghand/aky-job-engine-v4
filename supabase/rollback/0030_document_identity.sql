@@ -66,5 +66,6 @@ create or replace function panel_packs(p_job bigint) returns jsonb language sql 
 $$;
 drop function quarantine_packs(bigint, text);
 alter table cv_variants drop column quarantined_at, drop column quarantine_reason;
+update motors set default_per_run = 15 where name = 'cv';
 delete from aky.schema_migrations where version = '0030_document_identity';
 notify pgrst, 'reload schema';

@@ -26,6 +26,8 @@ end $$;
 revoke all on function quarantine_packs(bigint, text) from public;
 
 select quarantine_packs(null, 'SHARED_FILE_NAME_AND_CONTENT');
+-- one run builds up to 50 packs, so the rebuild is done in a few runs (shown on the panel, state/motors.py uses it)
+update motors set default_per_run = 50 where name = 'cv';
 
 create or replace function public.aky_daily(p_args jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = aky, pg_temp as $$
