@@ -21,7 +21,7 @@ from . import compose, letters, validate
 from .classify import FULL_TEXT, version
 from .requirements import SKILLS, extract
 
-TEMPLATE = "v18-role-2"
+TEMPLATE = "v18-role-3"
 PDF, DOCX = "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 

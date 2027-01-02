@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from typing import Any
 
 from ..models import CvDoc, Line, Role
@@ -39,10 +40,46 @@ def track_weight(fact: dict[str, Any], track: strategy.Track | None) -> float:
     return float(sum(len(track.tags) - i for i, t in enumerate(track.tags) if t in tags))
 
 
+def _long_words(text: str) -> set[str]:
+    return set(re.findall(r"[a-zçğıöşü]{5,}", text.lower()))
+
+
+_MANAGES = re.compile(r"manager|director|head of|\blead\b|\bchief\b|m[üu]d[üu]r|direkt[öo]r|[şs]efi?\b", re.I)
+_LED = re.compile(r"\b(led|managed|directed|headed|oversaw|coordinated|team)\b", re.I)
+
+
+def posting_weight(items: list[dict[str, Any]], title: str, text: str) -> dict[str, float]:
+    """What this one posting adds to the order: the words it shares with a fact (a word that few facts use counts for
+    more), and for a post that leads people the facts where the candidate did. Two postings of the same kind of work
+    differ here."""
+    if not title and not text:
+        return {}
+    posting = _long_words(f"{title}\n{text}")
+    words = {f["fact_id"]: _long_words(str(f["text"])) for f in items}
+    used = Counter(w for got in words.values() for w in got)
+    leads = bool(_MANAGES.search(title.replace("İ", "i")))
+    return {
+        f["fact_id"]: 4 * sum(1 / used[w] for w in words[f["fact_id"]] & posting)
+        + (4 if leads and _LED.search(str(f["text"])) else 0)
+        for f in items
+    }
+
+
 def _ranked(
-    items: list[dict[str, Any]], req: Requirements, family: str, track: strategy.Track | None = None
+    items: list[dict[str, Any]],
+    req: Requirements,
+    family: str,
+    track: strategy.Track | None = None,
+    posting: tuple[str, str] = ("", ""),
 ) -> list[dict[str, Any]]:
-    return sorted(items, key=lambda f: (-relevance(f, req, family) - 2 * track_weight(f, track), f["fact_id"]))
+    own = posting_weight(items, *posting)
+    return sorted(
+        items,
+        key=lambda f: (
+            -relevance(f, req, family) - 2 * track_weight(f, track) - own.get(f["fact_id"], 0),
+            f["fact_id"],
+        ),
+    )
 
 
 # The CV's bullets start with a past tense verb; those read as a first person sentence with "I" in front.
@@ -84,11 +121,13 @@ def tools_for(req: Requirements) -> list[str]:
     return out[:4]
 
 
-def role_note(req: Requirements, family: str, track: strategy.Track, count: int = 2) -> list[Line]:
+def role_note(
+    req: Requirements, family: str, track: strategy.Track, posting: tuple[str, str] = ("", ""), count: int = 2
+) -> list[Line]:
     """The part of the summary written for this posting: the facts of the record closest to it, and its tools."""
     pool = [f for f in facts().values() if f["type"] in ("bullet", "impact")]
     picked: list[dict[str, Any]] = []
-    for f in _ranked(pool, req, family, track):
+    for f in _ranked(pool, req, family, track, posting):
         if len(picked) == count:
             break
         if all(f.get("employer") != g.get("employer") for g in picked):
@@ -188,13 +227,18 @@ def cv(family: str, req: Requirements, s: Settings, title: str, text: str = "") 
 
     # what the posting asks about comes first: the groups, and the items inside each group
     order = sorted(names, key=lambda n: (-sum(asked(i) for i in p["competencies"][n]), n != lead, names.index(n)))
-    impacts = _ranked([f for f in bank.values() if f["type"] == "impact"], req, family, track)
+    impacts = _ranked([f for f in bank.values() if f["type"] == "impact"], req, family, track, (title, text))
     roles = [
         Role(
             r["title"],
             r["dates"],
             r["line"],
-            [_line(f) for f in _ranked([f for f in bank.values() if f.get("role") == r["id"]], req, family, track)],
+            [
+                _line(f)
+                for f in _ranked(
+                    [f for f in bank.values() if f.get("role") == r["id"]], req, family, track, (title, text)
+                )
+            ],
         )
         for r in p["roles"]
     ]
@@ -231,7 +275,7 @@ def cv(family: str, req: Requirements, s: Settings, title: str, text: str = "") 
         links=dict(p["initiative_links"]),
         footer=p["footer"],
         cover_focus=rows,
-        role_note=role_note(req, family, track),
+        role_note=role_note(req, family, track, (title, text)),
     )
 
 

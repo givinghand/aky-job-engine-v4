@@ -45,13 +45,13 @@ def _similar(a: str, b: str) -> bool:
 
 
 def _facts(
-    req: Requirements, family: str, track: strategy.Track, translated: dict[str, str] | None
+    req: Requirements, family: str, track: strategy.Track, translated: dict[str, str] | None, posting: tuple[str, str]
 ) -> list[dict[str, Any]]:
     """The facts that answer this posting best, without two that say the same and not all from one employer."""
     pool = [f for f in compose.facts().values() if f["type"] in ("bullet", "impact")]
     if translated is not None:
         pool = [f for f in pool if key_of(f["text"]) in translated]
-    ranked = compose._ranked(pool, req, family, track)
+    ranked = compose._ranked(pool, req, family, track, posting)
     chosen: list[dict[str, Any]] = []
     per: dict[str, int] = {}
     for f in ranked:
@@ -157,7 +157,19 @@ def _cap(text: str) -> str:
     return {"i": "İ", "ı": "I"}.get(text[:1], text[:1].upper()) + text[1:]
 
 
-def _english(company: str, title: str, family: str, req: Requirements, text: str) -> list[Line]:
+def place_of(location: str) -> str:
+    """The posting's place as a letter can name it, or nothing when the field is not one plain place."""
+    got = location.strip().strip(",")
+    if (
+        not got
+        or len(got) > 40
+        or re.search(r"[;|/\d()]|remote|multiple|various|hybrid|flexible|uzaktan|hibrit", got, re.I)
+    ):
+        return ""
+    return got
+
+
+def _english(company: str, title: str, family: str, req: Requirements, text: str, place: str) -> list[Line]:
     say = data("writing")["letter"]
     track = strategy.detect(title, text)
     skills = [SKILLS[k][1] for k in req.matched[:3]]
@@ -187,7 +199,7 @@ def _english(company: str, title: str, family: str, req: Requirements, text: str
         use = f" I would draw on {_join(tools)} where your team uses them." if tools else ""
         out.append(
             Line(
-                f"In the {title} role at {company} I would aim for {track.offer_en}.{use} I would first learn your "
+                f"In the {title} role at {company}{f' in {place}' if place else ''} I would aim for {track.offer_en}.{use} I would first learn your "
                 "procedures and reporting lines, and suggest changes only where they help the project.",
                 ["closing", "tools"],
             )
@@ -199,10 +211,12 @@ def _english(company: str, title: str, family: str, req: Requirements, text: str
         ]
         return out
 
-    return _fill(lines_for, _facts(req, family, track, None))
+    return _fill(lines_for, _facts(req, family, track, None, (title, text)))
 
 
-def _turkish(company: str, title: str, family: str, req: Requirements, text: str, tr: dict[str, str]) -> list[Line]:
+def _turkish(
+    company: str, title: str, family: str, req: Requirements, text: str, tr: dict[str, str], place: str
+) -> list[Line]:
     mail = data("writing")["mail"]
     track = strategy.detect(title, text)
     skills = [TR_LABEL[k] for k in req.matched[:3]]
@@ -225,7 +239,7 @@ def _turkish(company: str, title: str, family: str, req: Requirements, text: str
         use = f" Ekibinizin kullandığı yerde {_join(tools, 've')} bilgimden yararlanırım." if tools else ""
         out.append(
             Line(
-                f"{title} görevinde hedefim {track.offer_tr}.{use} Önce prosedürlerinizi ve raporlama hatlarınızı öğrenir, "
+                f"{title} görevinde{f' ({place})' if place else ''} hedefim {track.offer_tr}.{use} Önce prosedürlerinizi ve raporlama hatlarınızı öğrenir, "
                 "değişiklik önerilerimi yalnız projeye yarar sağladığı yerde getiririm.",
                 ["closing", "tools"],
             )
@@ -241,16 +255,18 @@ def _turkish(company: str, title: str, family: str, req: Requirements, text: str
         ]
         return out
 
-    return _fill(lines_for, _facts(req, family, track, tr))
+    return _fill(lines_for, _facts(req, family, track, tr, (title, text)))
 
 
-def compose_letter(company: str, title: str, family: str, req: Requirements, text: str) -> tuple[list[Line], str]:
+def compose_letter(
+    company: str, title: str, family: str, req: Requirements, text: str, location: str = ""
+) -> tuple[list[Line], str]:
     """The lines and their language. `title` is the posting's own, already without place and reference notes."""
     if compose.is_turkish(f"{title}\n{text}"):
         tr = turkish_facts()
         if sum(key_of(f["text"]) in tr for f in compose.facts().values()) >= 4:
-            return _turkish(company, title, family, req, text, tr), "tr"
-    return _english(company, title, family, req, text), "en"
+            return _turkish(company, title, family, req, text, tr, place_of(location)), "tr"
+    return _english(company, title, family, req, text, place_of(location)), "en"
 
 
 def plain(lines: list[Line]) -> str:

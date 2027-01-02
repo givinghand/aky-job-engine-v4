@@ -20,7 +20,7 @@ from ..settings import Settings
 from . import classify, compose, letters, tailor
 from .requirements import extract
 
-LETTERS = "letter-2"
+LETTERS = "letter-3"
 
 # Title words weigh five times the duties in the text. The first category wins a tie.
 CATEGORIES: dict[str, str] = {
@@ -133,7 +133,7 @@ def describe(conn: Conn) -> int:
     return len(rows)
 
 
-DUE = """select v.id, v.job_id, v.build_input, v.storage_keys, v.letter_edited, j.title, j.description, c.legal_name as company,
+DUE = """select v.id, v.job_id, v.build_input, v.storage_keys, v.letter_edited, j.title, j.description, j.location, c.legal_name as company,
         coalesce(s.role_family, 'PROJECT_CONTROLS_PMO') as role_family, v.letter_info->>'v' as done
     from cv_variants v join job_postings j on j.id = v.job_id join companies c on c.id = j.company_id
     left join lateral (select role_family from job_scores where job_id = j.id order by evaluated_at desc, id desc limit 1) s on true
@@ -179,7 +179,7 @@ def write_one(conn: Conn, s: Settings, store: Storage, row: dict[str, Any], stam
     title, text, family = row["title"], row["description"] or "", row["role_family"]
     shown = compose.target_title(title)
     req = extract(title, text)
-    lines, language = letters.compose_letter(row["company"], shown, family, req, text)
+    lines, language = letters.compose_letter(row["company"], shown, family, req, text, row["location"] or "")
     errors = letters.checked(lines, row["company"], title)
     body = letters.plain(lines)
     mark = letters.quality(body, row["company"], shown, req, language, f"{title}\n{text}")
