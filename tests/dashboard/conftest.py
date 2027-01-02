@@ -191,13 +191,15 @@ def handler(p: Project) -> type:
                     return self.answer(200, p.ask("select public.aky_dashboard(p_view => %s, p_args => %s) as r", (body["p_view"], json.dumps(body["p_args"])), claims)[0]["r"])  # fmt: skip
                 except psycopg.errors.InsufficientPrivilege as exc:
                     return self.answer(403, {"code": "42501", "message": exc.diag.message_primary})
-            if url.path in ("/rest/v1/rpc/aky_job_facts", "/rest/v1/rpc/aky_posting"):
+            if url.path.rsplit("/", 1)[1] in ("aky_job_facts", "aky_posting", "aky_portal", "aky_offer"):
                 name = url.path.rsplit("/", 1)[1]
                 args = ", ".join(f"{k} => %s" for k in body if k.isidentifier())
                 try:
                     return self.answer(200, p.ask(f"select public.{name}({args}) as r", tuple(body.values()), claims)[0]["r"])  # fmt: skip
                 except psycopg.errors.UndefinedFunction:
                     return self.answer(404, {"code": "PGRST202"})
+                except psycopg.errors.RaiseException as exc:
+                    return self.answer(400, {"code": "P0001", "message": exc.diag.message_primary})
                 except psycopg.errors.InsufficientPrivilege as exc:
                     return self.answer(403, {"code": "42501", "message": exc.diag.message_primary})
             if url.path == "/rest/v1/rpc/aky_daily":

@@ -142,6 +142,10 @@ async function newer(name, args) {
 export const facts = () => newer("aky_job_facts", {});
 export const posting = (id) => newer("aky_posting", { p_job: Number(id) });
 
+// The stated salary, the company's own address and the offers the owner has noted; and noting or taking back one.
+export const portal = () => newer("aky_portal", {});
+export const offer = (id, on) => withSession("POST", "/rest/v1/rpc/aky_offer", { p_job: Number(id), p_offer: on });
+
 // The list of the day; {notify} switches the one daily notice.
 export const daily = (args = {}) => withSession("POST", "/rest/v1/rpc/aky_daily", { p_args: args });
 

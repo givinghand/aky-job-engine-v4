@@ -3,7 +3,7 @@
 import { card, empty, facts, h, note, num, out, when } from "../ui.js";
 import { label } from "../labels.js";
 import { AREAS, CHANNELS, DOC, EMPLOYMENT, MAIL, MODELS, SECTORS, SENIORITY, applicationButtons, applicationStatus, applyLink, button, copyLetter, countryName,
-  dayOf, docState, document_, download, intake, letterOf, model, pill, postingStatus, published, refused, saveBytes, sourceName, toClipboard } from "../posting.js";
+  dayOf, docState, document_, download, intake, letterOf, listed, model, offerButton, pill, postingStatus, published, refused, saveBytes, sourceName, toClipboard } from "../posting.js";
 
 const PARTS = [["role", "Görev uyumu", 40], ["office", "Görev kapsamı eşleşmesi", 25], ["location", "Konum", 15], ["seniority", "Kıdem", 10], ["company", "Sektör", 10]];
 let previews = []; // object URLs of the last shown page
@@ -113,7 +113,7 @@ export default {
   load: async (api, args) => {
     const id = Number(args.id);
     const optional = (p) => p.catch((e) => { if (e.status === 404 || e.status === 409) return null; throw e; });
-    const [daily, all, view, posting] = await Promise.all([api.daily(), api.facts(), api.view("job", { id: args.id }), api.posting(id)]);
+    const [daily, all, view, posting, more] = await Promise.all([api.daily(), api.facts(), api.view("job", { id: args.id }), api.posting(id), api.portal()]);
     const extra = { description: posting?.description, drafts: [], contacts: [] };
     const mine = daily.items.find((x) => Number(x.job_id) === id);
     if (mine) {
@@ -124,7 +124,8 @@ export default {
       extra.contacts = contacts?.contacts ?? [];
     }
     const fact = all?.items.find((x) => Number(x.job_id) === id);
-    return { at: view.at, data: { view: view.data, fact, mine, posting, extra } };
+    const known = more && (more.items.find((x) => Number(x.job_id) === id) ?? {});
+    return { at: view.at, data: { view: view.data, fact, mine, posting, extra, known } };
   },
   render({ data: d }, args, api) {
     for (const url of previews.splice(0)) URL.revokeObjectURL(url);
@@ -136,7 +137,10 @@ export default {
       published_at: v.published_at, first_seen_at: v.first_seen_at, last_seen_at: v.last_seen, score: s?.total, flags: s?.flags, work_model: v.workplace_type };
     const { job_id: _, description: _d, ...pack } = d.posting ?? {};
     const real = v.applications.find((a) => a.world === "REAL" && ["APPLIED_CONFIRMED", "SUBMITTED_UNVERIFIED"].includes(a.state));
-    const j = model(d.fact ?? base, { ...base, application_status: real?.state, ...d.mine, ...pack, ...(d.posting ? { documents_ready: Boolean(d.posting.cv_path) } : {}) });
+    const { job_id: _k, ...known } = d.known ?? {};
+    const j = model(d.fact ?? base, { ...base, application_status: real?.state, ...d.mine, ...known, ...pack, ...(d.posting ? { documents_ready: Boolean(d.posting.cv_path) } : {}) });
+    const under = listed(d.extra.description);
+    const items = (title, list, none) => [h("h3", {}, title), list.length ? h("ul", { class: "plainlist" }, list.map((x) => h("li", {}, x))) : note(none)];
     const [posting, postingTone, why] = postingStatus(j), [application, tone] = applicationStatus(j);
     const need = j.requirements ?? {};
     const history = (v.history ?? []).filter((x) => !String(x.code).startsWith("SIMULAT"));
@@ -146,16 +150,24 @@ export default {
         h("div", { class: "head" }, h("div", {}, h("h1", {}, j.title), h("p", { class: "who" }, j.company, " · ", where(j))),
           j.score !== undefined && j.score !== null && h("div", { class: "score" }, h("b", {}, num(j.score)), h("small", {}, "uyum"))),
         h("div", { class: "tags" }, pill(posting, postingTone), pill(application, tone), why && h("span", { class: "note" }, why)),
-        h("div", { class: "stack" }, applyLink(j), out(j.url, `${sourceName(j)} ilanı`, "plain"), copyLetter(api, j, "Ön yazıyı kopyala"), applicationButtons(api, j))),
+        j.link_status === "GONE" && h("p", { class: "error" }, "İlan bağlantısı kaldırılmış görünüyor", j.link_checked_at && [" · kontrol: ", dayOf(j.link_checked_at)]),
+        h("div", { class: "stack" }, applyLink(j), out(j.url, `${sourceName(j)} ilanı`, "plain"), copyLetter(api, j, "Ön yazıyı kopyala"), applicationButtons(api, j), d.known && offerButton(api, j))),
       section("belgeler", "Belgeler", documents(api, j)),
       section("onyazi", "Ön yazı metni", editor(api, j)),
       section("bilgiler", "İlan bilgileri", facts(
         ["Çalışma alanı", j.areas.length ? j.areas.map((a) => AREAS[a] ?? a).join(", ") : "Belirsiz"], ["Sektör", j.sectors.length ? j.sectors.map((x) => SECTORS[x] ?? x).join(", ") : "Belirsiz"],
         ["Kıdem", SENIORITY[j.seniority] ?? j.seniority], ["Çalışma modeli", MODELS[j.work_model] ?? "Belirsiz"], ["İstihdam türü", EMPLOYMENT[j.employment_type] ?? "Belirtilmemiş"],
         ["Yayın tarihi", published(j)], ["Bulunma tarihi", dayOf(j.first_seen_at)], ["Son görülme", dayOf(j.last_seen_at)], ["Son doğrulama", dayOf(j.last_verified_at)],
-        ["Maaş beklentin", j.salary_expectation ?? v.salary_expectation?.value ?? "Kayıtlı değil"], ["Başvuru kanalı", CHANNELS[j.channel] ?? "Belirsiz"],
+        ["İlandaki maaş", d.known ? j.salary ?? "Belirtilmemiş" : "Bilinmiyor"], ["Maaş beklentin", j.salary_expectation ?? v.salary_expectation?.value ?? "Kayıtlı değil"], ["Başvuru kanalı", CHANNELS[j.channel] ?? "Belirsiz"],
         ["Kaynak", sourceName(j)], ["Sisteme alınma", intake(j.source)]),
+        h("p", {}, j.company_site || j.careers_url
+          ? [out(j.company_site, "Şirketin sitesi", "plain"), " ", out(j.careers_url, "Şirketin kariyer sayfası", "plain")]
+          : "Şirket sitesi: kayıtlı değil."),
         j.possible_duplicate_of && h("p", {}, h("a", { href: `#/ilan/${j.possible_duplicate_of}` }, "Bu ilana çok benzeyen başka bir kayıt var"))),
+      section("beklentiler", "Sorumluluklar ve aranan yetkinlikler",
+        note("İlan metnindeki kendi başlıklarının altında yazanlar, olduğu gibi."),
+        items("Temel sorumluluklar", under.duties, "İlanda ayrı bir sorumluluk başlığı bulunamadı. Tam metin aşağıda."),
+        items("Aranan yetkinlikler", under.wanted, "İlanda ayrı bir nitelik başlığı bulunamadı. Tam metin aşağıda.")),
       section("uyum", "Uyum ve gerekçeler",
         s ? h("ul", { class: "parts" }, PARTS.filter(([k]) => typeof s.parts[k] === "number").map(([k, name, max]) => h("li", {}, h("span", {}, name), h("b", {}, `${num(s.parts[k])} / ${max}`)))) : empty("Puanlanmadı."),
         s?.rejected?.length > 0 && h("p", {}, `Eleme nedeni: ${s.rejected.map(label).join(", ")}`),

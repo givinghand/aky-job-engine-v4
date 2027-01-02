@@ -1,5 +1,12 @@
 # Değişiklikler
 
+## Panel: salary, company site, posting's own lists, offers (migration 0035)
+
+- The salary is the sentence of the posting that states a pay figure, shown as written and filterable; otherwise it says it is not stated.
+- The posting page links the company's recorded site or careers page (none is guessed), lists what stands under the posting's own responsibility and requirement headings, and says when the link check found the posting removed.
+- "Teklif alındı": the owner notes an offer on an application that went out and can take it back.
+- 0035 adds the empty table `aky.job_offers` and the functions `public.aky_portal()` (read only) and `public.aky_offer()`; no existing row changes.
+
 ## Extension tied to one posting, letter versions (0.3.0, migration 0032)
 
 - The side panel shows one posting at a time and clears it on every page read; a late answer is dropped; form filling, upload and result recording stop on another posting's page and need a confirmation on an unrecognised one.
