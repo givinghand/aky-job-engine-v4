@@ -300,3 +300,12 @@ def test_competitive_salary_expectation_range_and_floor():
     # Single salary (no range) or unstated salary returns None.
     assert competitive_salary_expectation("Salary: 5,000 EUR per month gross.", floor, fx=fx) is None
     assert competitive_salary_expectation("Competitive compensation package.", floor, fx=fx) is None
+
+
+def test_a_quantity_title_with_commercial_duties_is_judged_by_the_duties():
+    body = BODY + " You lead contract administration, claims and variations, tender and bid reviews for the client."
+    got = score("Senior Quantity Surveyor", body, "Istanbul", None)
+    assert "TITLE_JUDGED_BY_DUTIES" in got.flags and not got.rejected
+    assert score(
+        "Quantity Surveyor", body + " Quantity take-offs and bills of quantities, take-offs daily.", "Istanbul", None
+    ).rejected

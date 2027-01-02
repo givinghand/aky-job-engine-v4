@@ -25,7 +25,7 @@ const TEXT = {
   LOW_SCORE: "Puan düşük", UNRELATED_TITLE: "Unvan ilgisiz", UNRELATED_FUNCTION: "İş alanı ilgisiz", OUT_OF_DOMAIN: "Sektör dışı", SITE_ROLE: "Saha görevi", QS_ROLE: "Metraj görevi", SITE_FOCUS: "Saha ağırlıklı", QUANTITY_FOCUS: "Metraj ağırlıklı",
   OUTSIDE_SEARCH_AREA: "Arama alanı dışında", NO_WORK_AUTHORIZATION_PATH: "Çalışma izni yolu yok", BELOW_SALARY_FLOOR: "Maaş aralığı minimum beklentinin altında", NEEDS_JD: "Tam metin eksik", SITE_SHARE_UNCLEAR: "Saha payı belirsiz", LANGUAGE_REQUIREMENT: "Dil şartı var", UNKNOWN_LOCATION: "Konum belirsiz",
   WORK_AUTHORIZATION_UNCLEAR: "Çalışma izni belirsiz", WORK_AUTHORIZATION_QUESTION: "Çalışma izni sorusu", LICENCE_REQUIRED: "Lisans veya belge şartı", SENIORITY_UNCLEAR: "Kıdem belirsiz", POSSIBLE_DUPLICATE: "Mükerrer olabilir",
-  NO_SPONSORSHIP_STATED: "Sponsorluk verilmiyor", OTHER_DISCIPLINE: "Başka uzmanlık alanı",
+  NO_SPONSORSHIP_STATED: "Sponsorluk verilmiyor", TITLE_JUDGED_BY_DUTIES: "Unvana değil görevlere bakıldı", OTHER_DISCIPLINE: "Başka uzmanlık alanı",
   // platforms
   HEALTHY: "Sağlıklı", AUTH_REQUIRED: "Giriş gerekli", MFA_REQUIRED: "İki adımlı doğrulama gerekli", CAPTCHA_REQUIRED: "CAPTCHA çözülmeli", RATE_LIMITED: "İstek sınırı", ACCOUNT_RESTRICTED: "Hesap kısıtlı",
   ACCESS_NOT_PERMITTED: "Erişime izin yok", MAINTENANCE: "Bakımda", SESSION_EXPIRED: "Oturum süresi doldu", PLATFORM_SESSION: "Platform oturumu", PLATFORM_SECURITY: "Hesap güvenliği", CV_PACK_PROBLEM: "CV paketi sorunu",

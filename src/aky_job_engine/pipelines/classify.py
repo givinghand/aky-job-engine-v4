@@ -14,7 +14,7 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-13"
+VERSION = "rules-14"
 AUTHORIZATION = "work_authorization_outside_turkiye"
 SALARY = "salary_expectation"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
@@ -72,6 +72,29 @@ def prefilter(title: str) -> str | None:
     if family_of(title) or _cfg("adjacent").search(title):
         return None
     return "UNRELATED_TITLE"
+
+
+# A site or quantity title is not a verdict by itself: with the full text there, the duties decide.
+JUDGED_BY_DUTIES = ("SITE_ROLE", "QS_ROLE")
+# The work the owner is looking for. Each group counts once, however often its words come back.
+DUTIES: dict[str, str] = {
+    "planning": r"schedul|\bplanning\b|critical path|look-?ahead|baseline|primavera|i[şs] program|planlama",
+    "controls": r"project controls?|earned value|\bevm\b|\bkpis?\b|progress (report|measurement)|reporting|raporlama|proje kontrol",
+    "cost": r"cost (control|management|forecast|report|plan)|budget|cash ?flow|\bforecast|b[üu]t[çc]e|maliyet|hakedi[şs]",
+    "contracts": r"contract (administration|management)|\bclaims?\b|variations?\b|change (order|management)|s[öo]zle[şs]me|commercial management",
+    "tender": r"\btender|\bbid\b|\brf[pq]\b|procurement strategy|ihale|teklif",
+    "management": r"stakeholder|multi-?disciplin|project (management|delivery|governance)|proje y[öo]netimi|koordinasyon",
+}
+STRATEGIC = ("planning", "controls", "cost", "contracts", "tender")
+
+
+def duties(text: str) -> set[str]:
+    return {name for name, pattern in DUTIES.items() if re.search(pattern, text, re.I)}
+
+
+def relevant(title: str) -> bool:
+    """True when the text of the posting is worth keeping and reading."""
+    return prefilter(title) in (None, *JUDGED_BY_DUTIES)
 
 
 def areas() -> tuple[str, ...]:
@@ -155,6 +178,11 @@ def score(
 
     s = Score(family=family_of(title), country=region_of(location))
     out = prefilter(title)
+    if out in JUDGED_BY_DUTIES and len(text) >= FULL_TEXT and len(duties(text) & set(STRATEGIC)) >= 4:
+        # commercial or controls work under a site or quantity title; heavy site or take-off work is rejected below
+        if _hits("site_signals", text) < 2 and len(_cfg("quantity_signals").findall(text)) < 2:
+            s.flags.append("TITLE_JUDGED_BY_DUTIES")
+            out = None
     if out:
         s.rejected.append(out)
         return s
@@ -202,7 +230,8 @@ def score(
         body = [n for n, spec in config("search_profiles")["families"].items() if _rx(tuple(spec["core"])).search(text)]
         role += min(8, 4 * len(body))
         s.family = body[0] if body else "PROJECT_CONTROLS_PMO"
-    office = max(0, min(25, 17 + min(8, 2 * _hits("office_signals", f"{where} {text}")) - 7 * site))
+    # The duties the text really names. A title alone says nothing about them, and repeating one word adds nothing.
+    office = max(0, min(25, 9 + 4 * len(duties(text))) - 7 * site - 2 * min(quantity, 3))
     # "Remote, Philippines" is still tied to a country we do not know; only an open remote job is not.
     place_left = re.sub(
         r"\b(remote|worldwide|anywhere|global(ly)?|international|hybrid|or|and)\b|[^\w]", "", location, flags=re.I
@@ -238,6 +267,8 @@ def score(
     company = min(7, domain) + (3 if _cfg("preferred_sectors").search(f"{title}\n{text}") else 0)
     s.dims = {"role": role, "office": office, "location": place, "seniority": senior, "company": company}
     s.total = sum(s.dims.values())
+    if "NEEDS_JD" in s.flags:
+        s.total = min(s.total, 70)  # never a high match without the text to show for it
     return s
 
 

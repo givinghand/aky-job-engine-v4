@@ -14,7 +14,8 @@ from ..database import Conn, audit, scalar
 from ..log import error_code, log
 from ..models import Batch, Posting
 from ..settings import config
-from .classify import FULL_TEXT, prefilter
+from .classify import FULL_TEXT
+from .classify import relevant as relevant_title
 from .sources import country
 
 SITE_DETAILS = 15  # job pages opened per site and run
@@ -85,7 +86,7 @@ def store(conn: Conn, p: Posting, keep_text: bool = False, origin: str = "SOURCE
            on conflict (name_key) do update set last_seen = now() returning id""",
         (p.company, key(p.company)),
     )
-    relevant = keep_text or prefilter(p.title) is None
+    relevant = keep_text or relevant_title(p.title)
     # A board that lists only the title must not wipe the full text that a person or the local agent brought.
     if p.external_id and len(p.description) < FULL_TEXT:
         kept = scalar(
@@ -115,6 +116,7 @@ def store(conn: Conn, p: Posting, keep_text: bool = False, origin: str = "SOURCE
         conn.execute(
             """update job_postings set last_seen = now(), url = %s, apply_url = %s, title = %s, location = %s, description = %s,
                description_hash = %s, canonical_hash = %s, source_updated_at = %s, workplace_type = %s,
+               published_at = coalesce(published_at, %s),
                requisition_id = coalesce(%s, requisition_id), jd_origin = coalesce(nullif(%s, ''), jd_origin),
                status = case when %s then 'NORMALIZED' else status end where id = %s""",
             (
@@ -127,6 +129,7 @@ def store(conn: Conn, p: Posting, keep_text: bool = False, origin: str = "SOURCE
                 c_hash,
                 p.source_updated_at,
                 p.workplace_type,
+                p.published_at,
                 p.requisition_id,
                 origin,
                 changed or reopened,

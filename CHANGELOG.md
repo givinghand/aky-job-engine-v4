@@ -1,11 +1,16 @@
 # Değişiklikler
 
-## Extension tied to one posting, letter versions (0.3.0, migration 0031)
+## Extension tied to one posting, letter versions (0.3.0, migration 0032)
 
 - The side panel shows one posting at a time and clears it on every page read; a late answer is dropped; form filling, upload and result recording stop on another posting's page and need a confirmation on an unrecognised one.
 - Documents are asked again at the click and used only with the posting's path and recorded SHA-256. No sample data or dashboard fallback remains. Chrome asks once per site for the right to read it.
 - An edited (or restored) letter is a new pack version with its own files; the old letter PDF is not offered meanwhile, and a sent letter cannot be edited. Rewrites no longer replace the files of the owner's wording.
 - The extension is told which posting a page is only when the address names exactly one.
+## Posting data (migration 0031)
+
+- Work area, industry, level, country, city, work model, employment type and publication-date precision for every posting (`pipelines/facts.py`), read by the panel through `public.aky_job_facts()`.
+- Manual operation `data-audit` (read only, counts) and `data-clean` (sealed backup first; test and simulated records out, certain duplicates marked). Rows are written to the private bucket as `reports/jobs_audit.json`.
+- Scoring rules-14: duties named in the text replace the words "office/hybrid/remote"; a posting without full text scores at most 70; site and quantity titles with clear commercial or controls duties are judged by the duties.
 
 ## Daily intake (migration 0028)
 

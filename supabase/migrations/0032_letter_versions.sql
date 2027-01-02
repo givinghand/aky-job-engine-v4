@@ -2,7 +2,7 @@
 -- the extension offers the old letter file, and a letter that already went out with an application is not edited.
 -- The extension is told which posting a page is only when the address names exactly one.
 -- Nothing is deleted and nothing is sent.
--- Undo: supabase/rollback/0031_letter_versions.sql
+-- Undo: supabase/rollback/0032_letter_versions.sql
 set search_path = aky;
 
 -- The files of a pack carry the wording written down in build_input->>'edited_sha'; without it, the automatic letter.

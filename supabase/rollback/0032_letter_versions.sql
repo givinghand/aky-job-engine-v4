@@ -1,4 +1,4 @@
--- Undo of 0031_letter_versions.sql. The versions made meanwhile stay; they are ordinary packs.
+-- Undo of 0032_letter_versions.sql. The versions made meanwhile stay; they are ordinary packs.
 set search_path = aky;
 do $$ declare def text; begin
   def := pg_get_functiondef('public.aky_daily(jsonb)'::regprocedure);
@@ -17,5 +17,5 @@ end $$;
 drop function job_by_page(text);
 drop function page_key(text);
 drop function letter_pending(bigint);
-delete from aky.schema_migrations where version = '0031_letter_versions';
+delete from aky.schema_migrations where version = '0032_letter_versions';
 notify pgrst, 'reload schema';

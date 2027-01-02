@@ -403,6 +403,10 @@ def run_chain(
     """
     if not s.dry_run or scalar(conn, "select bridge_mode from automation_state") != "DRY_RUN":
         raise RuntimeError("BRIDGE_IS_NOT_IN_DRY_RUN")
+    if scalar(conn, "select production_clean from automation_state"):
+        raise RuntimeError(
+            "NO_TEST_POSTINGS_IN_PRODUCTION"
+        )  # the chain test invents a posting; run it on a test database
     name = "readiness-check"
     mark = uuid.uuid4().hex[:8]
     web = client or httpx.Client(timeout=30)
