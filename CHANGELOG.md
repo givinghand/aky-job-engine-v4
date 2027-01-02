@@ -1,5 +1,11 @@
 # Değişiklikler
 
+## Posting data (migration 0031)
+
+- Work area, industry, level, country, city, work model, employment type and publication-date precision for every posting (`pipelines/facts.py`), read by the panel through `public.aky_job_facts()`.
+- Manual operation `data-audit` (read only, counts) and `data-clean` (sealed backup first; test and simulated records out, certain duplicates marked). Rows are written to the private bucket as `reports/jobs_audit.json`.
+- Scoring rules-14: duties named in the text replace the words "office/hybrid/remote"; a posting without full text scores at most 70; site and quantity titles with clear commercial or controls duties are judged by the duties.
+
 ## Daily intake (migration 0028)
 
 - Gemini batches (`aky.discovery.v1`) are read from the owner's own sent mail or uploaded on the panel, and prepared in the same run.
