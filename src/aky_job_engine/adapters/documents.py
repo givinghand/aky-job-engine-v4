@@ -20,6 +20,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ContentStream
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -144,7 +145,12 @@ def body_pdf(doc: CvDoc, size: float = 10, squeeze: float = 1.0) -> bytes:
     ]
     section("Summary")
     summary = re.sub(r"\*\*(.+?)\*\*", lambda m: _semi(m[1]), escape(doc.summary))
-    story.append(Paragraph((f"Target role: {_semi(doc.target)}. " if doc.target else "") + summary, body))
+    target = f"Target role: {_semi(doc.target)}. " if doc.target else ""
+    if doc.role_note:
+        note = " ".join(escape(x.text) for x in doc.role_note)
+        story.append(Paragraph(target + note, _style(size, color=TEXT, lead=lead, spaceAfter=3 * squeeze)))
+        target = ""
+    story.append(Paragraph(target + summary, body))
     section("Core Competencies & Skills")
     for name, items in doc.competencies:
         story.append(pair((name, ", ".join([*items, *doc.added.get(name, [])]) + ".")))
@@ -171,10 +177,67 @@ def body_pdf(doc: CvDoc, size: float = 10, squeeze: float = 1.0) -> bytes:
     story.append(pair(doc.credentials))
     section("Systems, Languages & Product Initiatives")
     story += [pair(doc.systems), pair(doc.languages), pair(doc.initiative)]
-    return _build(story, doc.name, "CV", doc.footer, first_page=2, bar=True)
+    return _build(story, doc.name, "CV", tailored_footer(doc.footer), first_page=2, bar=True)
 
 
-def cover_pdf(doc: CvDoc) -> bytes:
+def tailored_footer(footer: str) -> str:
+    """A CV made for one posting does not call itself the master."""
+    return re.sub(r"\bMASTER\s+", "", footer)
+
+
+FOOT_BAND = 30.0  # points from the bottom of the cover where V18 prints "MASTER CURRICULUM VITAE · month year"
+
+
+def _mul(a: list[float], b: list[float]) -> list[float]:
+    return [
+        a[0] * b[0] + a[1] * b[2],
+        a[0] * b[1] + a[1] * b[3],
+        a[2] * b[0] + a[3] * b[2],
+        a[2] * b[1] + a[3] * b[3],
+        a[4] * b[0] + a[5] * b[2] + b[4],
+        a[4] * b[1] + a[5] * b[3] + b[5],
+    ]
+
+
+def drop_foot_text(writer: PdfWriter) -> int:
+    """Takes the text of the footer line out of page 1 (glyphs and all, so no reader finds it). Returns how many."""
+    page = writer.pages[0]
+    contents = page.get_contents()
+    if contents is None:
+        return 0
+    stream = ContentStream(contents, writer)
+    unit = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    ctm, saved, line, at, lead = unit, [], unit, unit, 0.0
+    keep, dropped = [], 0
+    for args, op in stream.operations:
+        if op == b"q":
+            saved.append(ctm)
+        elif op == b"Q" and saved:
+            ctm = saved.pop()
+        elif op == b"cm":
+            ctm = _mul([float(x) for x in args], ctm)
+        elif op == b"BT":
+            line = at = unit
+        elif op == b"Tm":
+            line = at = [float(x) for x in args]
+        elif op in (b"Td", b"TD"):
+            line = at = _mul([1, 0, 0, 1, float(args[0]), float(args[1])], line)
+            lead = -float(args[1]) if op == b"TD" else lead
+        elif op == b"TL":
+            lead = float(args[0])
+        elif op in (b"T*", b"'", b'"'):
+            line = at = _mul([1, 0, 0, 1, 0, -lead], line)
+        if op in (b"Tj", b"TJ", b"'", b'"') and _mul(at, ctm)[5] < FOOT_BAND:
+            dropped += 1
+            continue
+        keep.append((args, op))
+    if dropped:
+        stream.operations = keep
+        page.replace_contents(stream)
+    return dropped
+
+
+def cover_pdf(doc: CvDoc, foot: str = "") -> bytes:
     """The V18 cover with the contact lines and the specialisation words drawn back in place."""
     _fonts()
     height = float(PdfReader(cover_file()).pages[0].mediabox.height)
@@ -199,6 +262,10 @@ def cover_pdf(doc: CvDoc) -> bytes:
             if url.startswith(prefix):
                 c.drawString(130.4, height - y, text)
                 c.linkURL(url, (130.4, height - y - 3, 130.4 + c.stringWidth(text, "Inter-Medium", 10), height - y + 9))
+    if foot:
+        c.setFont("Inter-Regular", 8)
+        c.setFillColor(HexColor("#6B7C90"), alpha=1)
+        c.drawString(51.0, 18.4, foot, charSpace=1.5)
     c.save()
     return buf.getvalue()
 
@@ -206,7 +273,11 @@ def cover_pdf(doc: CvDoc) -> bytes:
 def cv_pdf(doc: CvDoc, size: float = 10, squeeze: float = 1.0) -> bytes:
     """Cover plus body. The cover is part of every CV."""
     out = PdfWriter(clone_from=PdfReader(cover_file()))
-    overlay = PdfReader(io.BytesIO(cover_pdf(doc))).pages[0]
+    foot = ""
+    if drop_foot_text(out):
+        date = doc.footer.rsplit("|", 1)[-1].strip()
+        foot = f"CURRICULUM VITAE  ·  {date}"
+    overlay = PdfReader(io.BytesIO(cover_pdf(doc, foot))).pages[0]
     out.pages[0].merge_page(overlay)
     for page in PdfReader(io.BytesIO(body_pdf(doc, size, squeeze))).pages:
         out.add_page(page)
@@ -339,6 +410,9 @@ def cv_docx(doc: CvDoc) -> bytes:
         par.add_run("Target role: ")
         par.add_run(doc.target).bold = True
         par.add_run(". ")
+    if doc.role_note:
+        par.add_run(" ".join(x.text for x in doc.role_note))
+        par = d.add_paragraph()
     for i, part in enumerate(doc.summary.split("**")):
         par.add_run(part).bold = bool(i % 2)
     section("Core Competencies & Skills")
@@ -378,6 +452,16 @@ def letter_docx(doc: CvDoc, lines: list[Line]) -> bytes:
 
 def _norm(text: str) -> str:
     return re.sub(r"[\s\u00ad-]+", "", unicodedata.normalize("NFC", text))
+
+
+def pdf_text(raw: bytes) -> str:
+    return _norm(" ".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(raw)).pages))
+
+
+def names(raw: bytes, words: list[str]) -> bool:
+    """Does the finished file itself say these? Spacing and letter case do not matter."""
+    text = pdf_text(raw).casefold()
+    return all(_norm(w).casefold() in text for w in words)
 
 
 def check_pdf(raw: bytes, expected: list[str], max_pages: int) -> list[str]:

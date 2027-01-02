@@ -6,14 +6,12 @@ Ana CV'nin kapağı ve iki gövde sayfasındaki her cümle, başlık, tarih ve u
 
 ## İlana göre değişenler
 
-1. **Unvan:** ilandaki unvan, ana alt başlığın önüne ve özetin ilk cümlesine ("Target role: …") yazılır. Zaten geçiyorsa tekrarlanmaz.
-2. **ATS terimleri:** profildeki `ats_terms.yaml` sözlüğü ilanda aranır. İlanın kullandığı ama ana CV'nin aynı yazımla içermediği terimler eklenir. Türkçe ilanda Türkçe karşılığı da yazılır, örneğin "Progress Payments (Hakediş)". En çok 14 terim, ilanda en çok geçenler önce.
-   - Ana CV'nin desteklediği terim ilgili yetkinlik grubunun sonuna eklenir.
-   - Kayıtlı deneyim olmayan terim **"Role Focus & Development Areas"** satırına yazılır. Bu satır deneyim iddia etmez.
-   - Lisans, sertifika, derece, güvenlik izni ve dil seviyesi eklenmez. Bunlar doğrulanabilir bilgidir, başvuru kaydında eksik olarak görünürler.
-3. **Sıra:** ilana en yakın yetkinlik grubu, etki maddesi ve her işin içindeki maddeler öne alınır. İşlerin sırası değişmez.
-4. **Kapak şeridi:** dört uzmanlık ifadesinden ilana yakın olan başa geçer. Hiçbiri çıkarılmaz.
+1. **Rol türü** (`pipelines/strategy.py`): planlama, proje kontrol, maliyet, sözleşme, ihale, endüstriyel/otomasyon, saha uygulama, proje yönetimi, danışmanlık. Başlık ve görev metninden belirlenir.
+2. **Özetin başı:** o rol türüne ve ilanın beklentilerine en yakın iki kayıtlı deneyim ve ilanın adını andığı araçlar, onaylı özetin üstüne yazılır. Onaylı özet kelimesi kelimesine altında kalır. Sayfa sınırı aşılırsa eklenen satırlar kısalır.
+3. **Sıra:** yetkinlik grupları, grup içindeki başlıklar, etki maddeleri ve her işin içindeki maddeler ilana göre sıralanır. İşlerin sırası değişmez.
+4. **Unvan ve ATS terimleri:** ilandaki unvan eklenir. `ats_terms.yaml` terimlerinden eksik olanlar ilgili gruba, deneyim kaydı olmayanlar "Role Focus & Development Areas" satırına yazılır.
+5. **MASTER ibaresi:** ilana özel dosyanın kapak altlığından ve sayfa altlığından kaldırılır. Ana CV dosyasına dokunulmaz.
 
 ## Biçim
 
-Kapak ve iki gövde sayfası. Inter 10 punto, uzun terim listesinde en az 9,5. Dosya adı `[Ad]_[Şirket]_[Unvan]_[Yıl].pdf`. Word kopyası yalnız gövdeyi içerir ve sadece portal Word isterse kullanılır. Kelime sınırı uyarı olarak izlenir (`over_word_budget`).
+Kapak ve iki gövde sayfası. Inter 10 punto, uzun terim listesinde en az 9,5. Dosya adı `[Ad]_[Şirket]_[Unvan]_J[ilan no]_CV.pdf` ve `..._Cover_Letter.pdf`. Panel ve eklenti bir dosyayı kaydetmeden önce yolunun o ilana ait olduğunu ve parmak izini denetler. Word kopyası yalnız gövdeyi içerir ve sadece portal Word isterse kullanılır. Kelime sınırı uyarı olarak izlenir (`over_word_budget`).

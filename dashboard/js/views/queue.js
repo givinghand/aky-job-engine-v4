@@ -109,19 +109,27 @@ function save(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// The link is made at the click, so it is never a stale one. The tab is opened first, or the browser would block it.
-function file(api, path, name) {
+const BROKEN = ["NOT_THIS_POSTING", "NO_FINGERPRINT", "FINGERPRINT_MISMATCH", "FILE_MISSING", "NOT_A_PDF"];
+
+// The file is fetched and checked at the click. One that does not prove to be this posting's is not saved at all; a new
+// one is queued instead.
+function file(api, j, path, sha256, name) {
   if (!path) return null;
   const say = h("span", { class: "error", role: "alert" });
-  return h("span", {}, button(name, async () => {
-    const tab = window.open("about:blank", "_blank");
-    if (tab) tab.opener = null;
+  const b = button(name, async () => {
+    b.disabled = true;
     try {
-      const url = await api.fileLink(path);
-      tab ? tab.location.replace(url) : location.assign(url);
+      const got = await api.checkedFile(j.job_id, path, sha256);
+      save(got.name, got.bytes, "application/pdf");
       say.textContent = "";
-    } catch (e) { tab?.close(); say.textContent = ` Açılamadı (${e.code ?? "HATA"}).`; }
-  }), say);
+    } catch (e) {
+      if (BROKEN.includes(e.code)) {
+        say.textContent = " Bu ilanın belgesi doğrulanamadı. Yeniden hazırlanıyor.";
+        await api.daily({ rebuild: String(j.job_id) }).catch(() => { say.textContent = ` Bu ilanın belgesi doğrulanamadı (${e.code}).`; });
+      } else say.textContent = ` İndirilemedi (${e.code ?? "HATA"}).`;
+    } finally { b.disabled = false; }
+  });
+  return h("span", {}, b, say);
 }
 
 // The extension reports the same way. A mail can only follow a confirmed application.
@@ -146,9 +154,10 @@ function actions(api, j) {
   const open = out(link(j), "İlanı aç", "plain");
   const done = ["NOT_APPLIED", "SUBMITTED_UNVERIFIED"].includes(j.application_status)
     && report(api, j, "USER_CONFIRMED", "Başvuruyu tamamladım", `"${j.title}" için başvuruyu tamamladın mı? Onay açıksa firmaya tek e-posta gider.`);
-  const cv = file(api, j.cv_path, "CV indir");
+  const cv = file(api, j, j.cv_path, j.cv_sha256, "CV indir");
+  const cover = j.cover_current && file(api, j, j.cover_path, j.cover_sha256, "Ön yazı PDF");
   const skip = j.application_status === "NOT_APPLIED" && report(api, j, "SKIPPED", "Atla", `"${j.title}" atlansın mı?`);
-  return h("div", { class: "stack" }, kariyer ? [copyIt, open, done, cv] : [cv, copyIt, open, done], skip);
+  return h("div", { class: "stack" }, kariyer ? [copyIt, open, done, cv, cover] : [cv, cover, copyIt, open, done], skip);
 }
 
 const reason = (j) => [j.family && label(j.family),
@@ -180,7 +189,7 @@ function letterBox(api, j) {
     }, "main"),
       j.letter_short && copy("Kısa sürümü kopyala", j.letter_short),
       button("Metni indir", () => save(`on-yazi-${j.job_id}.txt`, area.value, "text/plain;charset=utf-8")),
-      !j.letter_edited && file(api, j.cover_path, "PDF indir"),
+      j.cover_current ? file(api, j, j.cover_path, j.cover_sha256, "PDF indir") : note("PDF yeni metinle hazırlanıyor."),
       button("Kaydet", () => put(area.value)),
       j.letter_edited && button("Otomatik metne dön", () => put(""))),
     say);

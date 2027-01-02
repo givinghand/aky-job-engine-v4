@@ -73,7 +73,13 @@ def test_only_additions_differ_between_two_postings():
     assert set(validate.flat(a)) ^ set(validate.flat(b)) <= {
         x
         for d in (a, b)
-        for x in (d.target, compose.upper(d.target), *d.focus_terms, *(t for g in d.added.values() for t in g))
+        for x in (
+            d.target,
+            compose.upper(d.target),
+            *d.focus_terms,
+            *(t for g in d.added.values() for t in g),
+            *(n.text for n in d.role_note),
+        )
     }
 
 
@@ -159,6 +165,6 @@ def test_worst_case_still_fits_two_body_pages():
 
 
 def test_file_names_follow_the_report():
-    assert file_stem("ENKA İnşaat A.Ş.", "Planlama Mühendisi").startswith(
-        "Alex_Example_ENKA_Insaat_A_S_Planlama_Muhendisi_20"
-    )
+    stem = file_stem("ENKA İnşaat A.Ş.", "Planlama Mühendisi", 27)
+    assert stem == "Alex_Example_ENKA_Insaat_A_S_Planlama_Muhendisi_J27"
+    assert file_stem("ENKA İnşaat A.Ş.", "Planlama Mühendisi", 26) != stem

@@ -54,9 +54,11 @@ def test_site_focus_rejects():
     assert "SITE_FOCUS" in score("Project Manager", text, "Istanbul", None).rejected
 
 
-def test_no_sponsorship_blocks_foreign_but_not_turkish_jobs():
+def test_sponsorship_never_rejects_and_never_lowers_a_score():
     text = BODY + " You must be authorized to work without visa sponsorship."
-    assert "NO_WORK_AUTHORIZATION_PATH" in score("Cost Engineer", text, "Austin, TX", None).rejected
+    said, unsaid = score("Cost Engineer", text, "Austin, TX", None), score("Cost Engineer", BODY, "Austin, TX", None)
+    assert not said.rejected and said.total == unsaid.total and said.status == unsaid.status
+    assert "NO_SPONSORSHIP_STATED" in said.flags  # shown to the owner, nothing more
     assert score("Cost Engineer", text, "Istanbul", None).status == "SHORTLISTED"
 
 
@@ -76,9 +78,9 @@ def test_commercial_title_outside_construction_is_out():
     assert "OUT_OF_DOMAIN" in score("Commercial Manager", text, "Istanbul", None).rejected
 
 
-def test_american_job_needs_a_stated_sponsorship_path():
+def test_american_job_without_a_sponsorship_path_is_only_marked():
     s = score("Project Controls Manager", BODY, "Austin, TX", "hybrid")
-    assert "NO_SPONSORSHIP_STATED" in s.flags and s.status != "SHORTLISTED"
+    assert "NO_SPONSORSHIP_STATED" in s.flags and s.status == "SHORTLISTED"
     s = score("Project Controls Manager", BODY + " Visa sponsorship is available.", "Austin, TX", "hybrid")
     assert "NO_SPONSORSHIP_STATED" not in s.flags
     assert "NO_SPONSORSHIP_STATED" not in score("Project Controls Manager", BODY, "Frankfurt, Germany", None).flags
@@ -155,7 +157,7 @@ def test_work_authorization_meaning_and_country_context():
     assert "WORK_AUTHORIZATION_UNCLEAR" not in eu_open.flags
     assert eu_open.status == "SHORTLISTED"
 
-    # EU job explicitly forbidding sponsorship: willing/needs-sponsorship candidate is still rejected
+    # EU job explicitly forbidding sponsorship: marked, not rejected
     eu_closed = score(
         "Project Controls Manager",
         BODY + " Must already hold authorization to work without visa sponsorship.",
@@ -163,7 +165,7 @@ def test_work_authorization_meaning_and_country_context():
         "hybrid",
         authorization=willing,
     )
-    assert "NO_WORK_AUTHORIZATION_PATH" in eu_closed.rejected
+    assert not eu_closed.rejected and eu_closed.status == "SHORTLISTED"
 
     # Candidate already authorized in EU is NOT rejected by no-sponsorship clause in EU
     eu_ok = score(
@@ -176,10 +178,10 @@ def test_work_authorization_meaning_and_country_context():
     assert "NO_WORK_AUTHORIZATION_PATH" not in eu_ok.rejected
     assert eu_ok.status == "SHORTLISTED"
 
-    # North America without stated sponsorship still flags NO_SPONSORSHIP_STATED when candidate needs sponsorship
+    # North America without stated sponsorship is marked for the owner and stays on the list
     na_unsp = score("Project Controls Manager", BODY, "Austin, TX", "hybrid", authorization=willing)
     assert "NO_SPONSORSHIP_STATED" in na_unsp.flags
-    assert na_unsp.status == "REVIEW_REQUIRED"
+    assert na_unsp.status == "SHORTLISTED"
 
 
 def test_seniority_mention_does_not_force_manual_review_for_strong_target_fit():

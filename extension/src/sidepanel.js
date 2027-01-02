@@ -98,11 +98,29 @@ function renderExtractedJob() {
   }
 }
 
+// The file must be the open posting's own: its path carries the posting number and its bytes the recorded fingerprint.
+async function checkedBytes(doc) {
+  const jobId = state.bundle?.documents?.job_id;
+  if (doc.path && !doc.path.startsWith(`jobs/${Number(jobId)}/`)) throw new Error("Belge bu ilana ait değil; kullanılmadı.");
+  const resp = await fetch(doc.url, { cache: "no-store" });
+  if (!resp.ok) throw new Error("Belge indirilemedi.");
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  if (doc.sha256) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const got = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (got !== doc.sha256) throw new Error("Bu ilanın belgesi doğrulanamadı; kullanılmadı.");
+  }
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 async function downloadDoc(doc) {
   if (!doc?.url) return;
+  const data = await checkedBytes(doc);
   const res = await chrome.runtime.sendMessage({
     type: "AKY_DOWNLOAD_FILE",
-    url: doc.url,
+    url: doc.path ? `data:application/pdf;base64,${data}` : doc.url,
     filename: doc.filename || "AKY_V18_Document.pdf",
   });
   if (!res?.ok) throw new Error(res?.error || "DOWNLOAD_FAILED");
@@ -111,12 +129,7 @@ async function downloadDoc(doc) {
 async function tryUploadDoc(doc, kind) {
   if (!doc?.url) return;
   setStatus("fill-status", `${doc.filename} yükleniyor...`);
-  const resp = await fetch(doc.url);
-  const buf = await resp.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  const base64Data = btoa(bin);
+  const base64Data = await checkedBytes(doc);
   const res = await sendToTab({
     type: "AKY_ATTACH_FILE",
     file: { filename: doc.filename, base64Data, mimeType: "application/pdf", kind },

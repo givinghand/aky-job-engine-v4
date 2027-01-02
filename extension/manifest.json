@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AKY V4 — Job Application Assistant",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Assisted job intake, V18 CV/cover letter delivery, TR/EN form helper, and application result tracking for AKY V4.",
   "permissions": [
     "activeTab",

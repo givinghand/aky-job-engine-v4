@@ -116,6 +116,24 @@ export async function fileLink(path) {
   return SUPABASE_URL + "/storage/v1" + signedURL + "&download=" + encodeURIComponent(path.split("/").pop());
 }
 
+// A document is handed out only after it is proven to be this posting's: it lies under the posting's own number, its
+// bytes carry the recorded fingerprint and it starts like a PDF. Anything else stops here; nothing stands in for it.
+export async function checkedFile(jobId, path, sha256) {
+  if (!String(path).startsWith(`jobs/${Number(jobId)}/`)) throw new ApiError("NOT_THIS_POSTING");
+  if (!/^[0-9a-f]{64}$/.test(sha256 ?? "")) throw new ApiError("NO_FINGERPRINT");
+  const url = await fileLink(path);
+  let bytes;
+  try {
+    const r = await fetch(url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(30_000) });
+    if (!r.ok) throw new ApiError("FILE_MISSING", r.status);
+    bytes = await r.arrayBuffer();
+  } catch (e) { throw e instanceof ApiError ? e : new ApiError("OFFLINE"); }
+  const got = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (got !== sha256) throw new ApiError("FINGERPRINT_MISMATCH");
+  if (path.endsWith(".pdf") && new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") throw new ApiError("NOT_A_PDF");
+  return { name: path.split("/").pop(), bytes };
+}
+
 // The list of the day; {notify} switches the one daily notice.
 export const daily = (args = {}) => withSession("POST", "/rest/v1/rpc/aky_daily", { p_args: args });
 

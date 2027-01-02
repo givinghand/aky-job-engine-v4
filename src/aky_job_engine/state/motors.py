@@ -28,7 +28,7 @@ MOTORS: dict[str, Motor] = {
     "discovery": Motor("İlan keşfi", "discover", "Toplayıcı kaynakların belgelenmiş API'leri", 800, 1000),
     "career_pages": Motor("Şirket kariyer sayfası takibi", "discover", "Şirket panoları ve kayıtlı firmaların kariyer sayfaları", 30, 60),
     "scoring": Motor("İlan puanlama", "process", "Tam metin, eleme ve puan"),
-    "cv": Motor("V18 CV üretimi", "process", "V18 üzerine ilana özel CV ve ön yazı", 15, 50),
+    "cv": Motor("V18 CV üretimi", "process", "V18 üzerine ilana özel CV ve ön yazı", 50, 50),
     "api_submission": Motor("API destekli başvuru", "process", "İzinli API veya ilanın verdiği başvuru e-postası", 10, 10),
     "browser": Motor("Antigravity tarayıcı operasyonu", "Antigravity", "İzinli portallarda toplu form operasyonu", 50, 50),
     "outreach": Motor("Firma iletişimi", "outreach", "Onaylı başvurudan sonra firmaya tek e-posta"),

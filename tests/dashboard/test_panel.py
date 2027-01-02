@@ -1,10 +1,11 @@
 """The built panel in a real browser, against the invented project."""
 
+import hashlib
 import json
 import re
 
 import pytest
-from conftest import EMAIL, EVIL, PASSWORD
+from conftest import EMAIL, EVIL, PASSWORD, STUB_PDF
 
 PAGES = ["", "basvuru", "ilanlar", "mudahale", "sirketler", "motorlar", "cv"]
 PHONE, DESKTOP = {"width": 390, "height": 844}, {"width": 1280, "height": 900}
@@ -160,15 +161,22 @@ def test_filters(project, panel, tab):
     page.get_by_role("heading", name="1 ilan").wait_for()
 
 
-def test_cv_link_is_signed_for_two_minutes(project, panel, tab):
+def test_a_file_is_saved_only_after_it_is_proven_to_be_the_postings_own(project, panel, tab):
     url, page = panel(project), tab()
     sign_in(page, url)
+    with project.admin() as c:
+        c.execute("update aky.cv_files set sha256 = %s", (hashlib.sha256(STUB_PDF).hexdigest(),))
     page.goto(f"{url}#/cv")
-    page.get_by_role("button", name="Belgeleri aç").first.click()
-    link = page.locator("a[href*='/storage/v1/object/sign/']").first
-    link.wait_for()
-    assert "noopener" in link.get_attribute("rel") and link.get_attribute("target") == "_blank"
+    card = page.locator("article", has=page.locator(".files button")).first
+    with page.expect_download() as got:
+        card.locator(".files button").first.click()
+    assert got.value.suggested_filename.endswith(".pdf")
     assert project.signed and {seconds for _, seconds in project.signed} == {120}
+    with project.admin() as c:
+        c.execute("update aky.cv_files set sha256 = %s", ("0" * 64,))
+    page.reload()
+    page.locator(".files button").first.click()
+    page.get_by_text("Bu belge doğrulanamadı (FINGERPRINT_MISMATCH)").wait_for()
 
 
 def test_lost_connection_keeps_what_is_shown(project, panel, tab):
