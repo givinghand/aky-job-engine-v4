@@ -20,7 +20,7 @@ from ..settings import Settings
 from . import classify, compose, letters, tailor
 from .requirements import extract
 
-LETTERS = "letter-5"
+LETTERS = "letter-6"
 
 # Title words weigh five times the duties in the text. The first category wins a tie.
 CATEGORIES: dict[str, str] = {
