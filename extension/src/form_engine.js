@@ -158,8 +158,17 @@ export async function tryAttachFileToInput(doc, { filename, base64Data, mimeType
   const inputs = Array.from(doc.querySelectorAll('input[type="file"]')).filter((i) => !i.disabled);
   if (!inputs.length) return { attached: false, reason: "NO_FILE_INPUT" };
 
-  const targetRx = kind === "cover_letter" ? /cover|letter|ön\s*yazı|motivation/i : /cv|resume|özgeçmiş|curriculum/i;
-  const target = inputs.find((i) => targetRx.test(labelForElement(doc, i))) || inputs[0];
+  // A letter never lands in the CV field or the other way round: without a field of its own kind nothing is attached,
+  // except a CV into the page's only, unnamed file field.
+  const coverRx = /cover|letter|ön\s*yazı|motivation/i;
+  const cvRx = /(^|[^a-z])(cv|resume|résumé|özgeçmiş|curriculum)([^a-z]|$)/i;
+  const named = (i) => labelForElement(doc, i).replace(/[_-]+/g, " ");
+  const target =
+    kind === "cover_letter"
+      ? inputs.find((i) => coverRx.test(named(i)))
+      : inputs.find((i) => cvRx.test(named(i)) && !coverRx.test(named(i))) ||
+        (inputs.length === 1 && !coverRx.test(named(inputs[0])) ? inputs[0] : undefined);
+  if (!target) return { attached: false, reason: "NO_MATCHING_FILE_INPUT" };
 
   try {
     const bin = atob(base64Data);

@@ -15,8 +15,10 @@ EXT = pathlib.Path(__file__).resolve().parents[2] / "extension"
 def test_manifest_is_mv3_with_minimal_permissions():
     m = json.loads((EXT / "manifest.json").read_text())
     assert m["manifest_version"] == 3
-    assert set(m["permissions"]) == {"activeTab", "sidePanel", "storage", "downloads", "scripting"}
+    assert set(m["permissions"]) == {"activeTab", "sidePanel", "storage", "downloads", "scripting", "tabs"}
     assert "<all_urls>" not in m.get("host_permissions", [])
+    assert "https://*/*" not in m["host_permissions"]  # a site is allowed by the owner, one at a time
+    assert m["optional_host_permissions"] == ["https://*/*"]
     assert m["side_panel"]["default_path"] == "sidepanel.html"
     assert m["background"]["service_worker"] == "src/background.js"
 
