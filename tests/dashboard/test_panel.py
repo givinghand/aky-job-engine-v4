@@ -7,7 +7,7 @@ import re
 import pytest
 from conftest import EMAIL, EVIL, PASSWORD, STUB_PDF
 
-PAGES = ["", "basvuru", "ilanlar", "mudahale", "sirketler", "motorlar", "cv"]
+PAGES = ["", "ozet", "basvuru", "ilanlar", "mudahale", "sirketler", "motorlar", "cv"]
 PHONE, DESKTOP = {"width": 390, "height": 844}, {"width": 1280, "height": 900}
 
 
@@ -126,22 +126,26 @@ def test_every_page_fits_the_screen(project, panel, tab, size, theme):
     assert page.trouble == []
 
 
-def test_real_and_simulated_stand_apart(project, panel, tab):
+def test_only_real_figures_are_shown(project, panel, tab):
     url, page = panel(project), tab()
     sign_in(page, url)
+    page.goto(f"{url}#/ozet")
     ready(page)
     row = page.locator("tr", has_text="Doğrulanmış başvuru")
-    cells = [c.strip() for c in row.locator("td").all_inner_texts()]
     seen = project.view("overview", project.claims())["worlds"]
-    assert cells[-2:] == [str(seen["REAL"]["confirmed"]), str(seen["SIMULATED"]["confirmed"])] == ["1", "4"]
-    assert page.get_by_text("DRY_RUN açık").count() == 1
+    assert [c.strip() for c in row.locator("td").all_inner_texts()] == [str(seen["REAL"]["confirmed"])] == ["1"]
+    assert page.get_by_text("Gerçek gönderim kapalı").count() == 1
+    assert "Simülasyon" not in page.inner_text("body")
 
 
 def test_foreign_text_stays_text(project, panel, tab):
     url, page = panel(project), tab()
     sign_in(page, url)
-    page.goto(f"{url}#/ilanlar")
-    page.get_by_text(EVIL).first.click()
+    page.goto(f"{url}#/mudahale")
+    ready(page)
+    with project.admin() as c:
+        job = c.execute("select id from aky.job_postings where title = %s", (EVIL,)).fetchone()["id"]
+    page.goto(f"{url}#/ilan/{job}")
     page.get_by_role("heading", name=EVIL).wait_for()
     assert page.title() != "HACKED" and page.locator("main img").count() == 0
     assert page.locator("a[href^='javascript']").count() == 0
@@ -152,13 +156,12 @@ def test_foreign_text_stays_text(project, panel, tab):
     page.trouble.clear()  # the browser reports that blocked attempt
 
 
-def test_filters(project, panel, tab):
+def test_a_link_asks_for_a_view_and_a_search(project, panel, tab):
     url, page = panel(project), tab()
     sign_in(page, url)
-    page.goto(f"{url}#/ilanlar?status=SHORTLISTED")
-    page.get_by_role("heading", name="4 ilan").wait_for()
-    page.goto(f"{url}#/ilanlar?q=demo+epc")
-    page.get_by_role("heading", name="1 ilan").wait_for()
+    page.goto(f"{url}#/basvuru?q=demo+epc")
+    page.locator("table.jobs tbody tr", has_text="Demo EPC").first.wait_for()
+    assert page.locator("table.jobs tbody tr", has_text="Demo Consulting").count() == 0
 
 
 def test_a_file_is_saved_only_after_it_is_proven_to_be_the_postings_own(project, panel, tab):
@@ -186,7 +189,10 @@ def test_lost_connection_keeps_what_is_shown(project, panel, tab):
     project.down = True
     page.get_by_role("button", name="Yenile").click()
     page.get_by_text("Sunucuya ulaşılamadı").wait_for()
-    assert "tarihli" in page.get_by_role("alert").inner_text() and page.get_by_text("Toplam keşfedilen").count()
+    assert (
+        "tarihli" in page.get_by_role("alert").inner_text()
+        and page.get_by_role("button", name="Başvurulacaklar").count()
+    )
     page.goto(f"{url}#/motorlar")
     page.get_by_text("Sunucuya ulaşılamadı").wait_for()
     project.down = False

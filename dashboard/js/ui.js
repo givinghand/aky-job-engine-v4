@@ -28,13 +28,12 @@ const ICONS = {
   home: "M3 11 12 4l9 7v9h-6v-6H9v6H3z", list: "M4 6h16M4 12h16M4 18h10", hand: "M12 3 2 20h20zM12 10v4M12 17v.5", building: "M5 21V4h9v17M14 9h5v12M8 8h3M8 12h3M8 16h3M3 21h18",
   motor: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.8 2.8M16.2 16.2 19 19M19 5l-2.8 2.8M7.8 16.2 5 19", file: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   out: "M9 5H5v14h14v-4M13 5h6v6M19 5l-9 9", refresh: "M20 11a8 8 0 1 0-2.3 6M20 5v6h-6", exit: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9", moon: "M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z", back: "M15 5l-7 7 7 7",
-  good: "M5 12.5 10 17 19 7", warn: "M12 4 2.5 20h19zM12 10v4.5M12 17v.3", bad: "M6 6l12 12M18 6 6 18", wait: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", none: "M6 12h12",
+  good: "M5 12.5 10 17 19 7", more: "M5 12h.5M12 12h.5M19 12h.5", warn: "M12 4 2.5 20h19zM12 10v4.5M12 17v.3", bad: "M6 6l12 12M18 6 6 18", wait: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", none: "M6 12h12",
 };
 export const icon = (name) => h("svg", { viewBox: "0 0 24 24", class: "i", "aria-hidden": "true" }, h("path", { d: ICONS[name] }));
 
 export const badge = (code, text = label(code)) => { const t = tone(code); return h("span", { class: `badge ${t}` }, icon(t), text); };
 export const access = (code) => badge(code, code === "OK" ? "Erişiliyor" : label(code));
-export const world = (w) => (w ? h("span", { class: `world ${w === "REAL" ? "real" : "sim"}` }, w === "REAL" ? "Gerçek" : "Simülasyon") : null);
 
 const TZ = "Europe/Istanbul";
 const full = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

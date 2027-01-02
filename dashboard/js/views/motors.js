@@ -24,7 +24,7 @@ export default {
       d.batches.length ? h("ul", { class: "lines" }, d.batches.map((b) => h("li", {}, h("span", {}, h("b", {}, `${num(b.jobs)} işlik toplu iş`), h("small", {}, when(b.created_at), ` · kalan ${num(b.jobs_left)} · ${num(b.resumed)} kez sürdürüldü`)), badge(b.state)))) : empty("Henüz toplu iş yok.")),
     h("div", { class: "motors" }, d.motors.map((m) => h("section", { class: "card motor" },
       h("div", { class: "head" }, h("h2", {}, label(m.motor), h("small", {}, m.motor)), badge(m.effective)),
-      facts(["İstenen", label(m.requested)], ["Gerçek durum", [label(m.effective), m.reason && label(m.reason) !== label(m.effective) && `, ${label(m.reason)}`]], ["Çalışma kipi", m.last ? (m.last.dry_run ? "DRY_RUN" : "LIVE") : "Yok"],
+      facts(["İstenen", label(m.requested)], ["Gerçek durum", [label(m.effective), m.reason && label(m.reason) !== label(m.effective) && `, ${label(m.reason)}`]], ["Gerçek gönderim", m.last ? (m.last.dry_run ? "Gönderim kapalı" : "Gönderim açık") : "Yok"],
         ["Son çalışma", m.last ? [when(m.last.at), `, ${label(m.last.outcome)}`] : "Yok"], ["Süre", m.last ? seconds(m.last.seconds) : "Yok"], ["İşlenen kayıt", num(m.last?.items)], ["Hata sayısı", num(m.last?.errors)],
         ["Sıradaki çalışma", m.workflow ? (m.next_at ? when(m.next_at) : "Planlı değil") : "Antigravity'de sen başlatırsın"], ["Bir koşudaki sınır", m.limit ? num(m.limit) : "Yok"], ["Son 7 gün", `${num(m.runs_7d)} koşu, ${num(m.failed_7d)} hatalı`],
         ["Son hata", m.last_error ? [label(m.last_error.code), ", ", when(m.last_error.at)] : "Yok"])))),

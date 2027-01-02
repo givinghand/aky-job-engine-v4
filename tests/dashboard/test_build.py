@@ -38,7 +38,9 @@ def test_the_published_files(tmp_path, key):
     assert {"index.html", "sw.js", "js/app.js", "app.css", "manifest.webmanifest"} <= set(names)
     assert {p.suffix for p in out.rglob("*") if p.is_file()} == {".html", ".js", ".css", ".webmanifest", ".png"}
     assert f"connect-src {URL};" in (out / "index.html").read_text()
-    assert sum(p.stat().st_size for p in out.rglob("*") if p.is_file()) < 150_000
+    assert (
+        sum(p.stat().st_size for p in out.rglob("*") if p.is_file()) < 200_000
+    )  # the list and the posting page; the whole panel is still well under a photo
 
 
 def test_a_secret_in_the_source_stops_the_build(tmp_path, monkeypatch):
@@ -71,7 +73,7 @@ def test_the_panel_writes_through_one_narrow_function_only():
     text = "".join(p.read_text(encoding="utf-8") for p in SOURCE if p.suffix == ".js")
     paths = set(re.findall(r"[\"`](/(?:auth|rest|storage)/v1/[\w/$-]*)", text))
     assert paths == {"/auth/v1/token", "/auth/v1/verify", "/auth/v1/user", "/auth/v1/logout",
-                     "/rest/v1/rpc/aky_dashboard", "/rest/v1/rpc/aky_owner", "/rest/v1/rpc/aky_assistant", "/rest/v1/rpc/aky_daily", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
+                     "/rest/v1/rpc/aky_dashboard", "/rest/v1/rpc/aky_owner", "/rest/v1/rpc/aky_assistant", "/rest/v1/rpc/aky_daily", "/rest/v1/rpc/$", "/storage/v1/object/sign/aky-private/$"}  # fmt: skip
     assert "fetch(" not in text.replace("fetch(SUPABASE_URL + path", "").replace("fetch(e.request)", "").replace(
         "fetch(url, { cache", ""
     )

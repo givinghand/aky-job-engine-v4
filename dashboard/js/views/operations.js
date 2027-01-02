@@ -1,4 +1,4 @@
-import { badge, card, empty, facts, h, note, num, table, when, world } from "../ui.js";
+import { badge, card, empty, facts, h, note, num, table, when } from "../ui.js";
 import { label } from "../labels.js";
 
 const TROUBLE = { 1: "Kendiliğinden düzelmesi bekleniyor", 2: "Ertelendi", 3: "Senden adım bekliyor" };
@@ -14,9 +14,9 @@ export default {
         ["Kendiliğinden düzelen, 7 gün", num(d.recovered_7d)], ["Ertelenen işlem", num(d.postponed)], ["Senden bekleyen işlem", num(d.for_owner)], ["Sonucu belirsiz başvuru", num(d.uncertain)]),
         note("Son veri güncellemesi: ", when(d.at))),
       card("Kanal bazlı başvurular", table([
-        { head: "Kanal", cell: (r) => r.platform }, { head: "Dünya", cell: (r) => world(r.world) }, { head: "Doğrulanan", num: true, cell: (r) => num(r.confirmed) },
+        { head: "Kanal", cell: (r) => r.platform }, { head: "Doğrulanan", num: true, cell: (r) => num(r.confirmed) },
         { head: "Belirsiz", num: true, cell: (r) => num(r.unclear) }, { head: "Fırsat", num: true, cell: (r) => num(r.opportunities) },
-      ], d.applications, { none: "Henüz başvuru yok." }), note("Aynı fırsata birden çok kanaldan başvurulabilir: başvuru sayısı fırsat sayısından büyük olabilir.")),
+      ], d.applications.filter((r) => r.world === "REAL"), { none: "Henüz başvuru yok." }), note("Aynı fırsata birden çok kanaldan başvurulabilir: başvuru sayısı fırsat sayısından büyük olabilir.")),
       card("Platform sağlığı", table([
         { head: "Platform", cell: (r) => r.platform }, { head: "Durum", cell: (r) => badge(r.status) }, { head: "Ne oluyor", cell: (r) => TROUBLE[r.level] ?? "" },
         { head: "Bekleyen", num: true, cell: (r) => num(r.waiting) }, { head: "Son başarılı", cell: (r) => when(r.last_ok_at) },

@@ -2,7 +2,8 @@ import * as api from "./api.js";
 import { BUILD } from "./config.js";
 import { h, hour, icon, note } from "./ui.js";
 import overview from "./views/overview.js";
-import { job, jobs } from "./views/jobs.js";
+import { jobs } from "./views/jobs.js";
+import posting from "./views/posting.js";
 import { companies, company } from "./views/companies.js";
 import motors from "./views/motors.js";
 import cvs from "./views/cvs.js";
@@ -12,7 +13,8 @@ import settings from "./views/settings.js";
 import queue from "./views/queue.js";
 
 // A new page of the panel is one entry here: {path, title, icon, load, render}, and `live` if it renews itself. Pages with an icon stand in the menu.
-const PAGES = [overview, queue, jobs, inbox, operations, companies, motors, cvs, settings, job, company];
+const PAGES = [queue, overview, inbox, operations, companies, motors, cvs, jobs, settings, posting, company];
+const PRIMARY = new Set(["basvuru", "ozet", "mudahale"]); // on a phone the rest stands behind one button
 const REFRESH_MS = 5 * 60_000;
 const app = document.getElementById("app");
 const seen = new Map(); // last answer of every page, in memory only
@@ -34,7 +36,7 @@ function route() {
   const [name, id] = path.split("/");
   const args = Object.fromEntries(new URLSearchParams(query));
   if (id) args.id = decodeURIComponent(id);
-  return { page: PAGES.find((p) => p.path === name) ?? overview, args, key: location.hash };
+  return { page: PAGES.find((p) => p.path === name) ?? queue, args, key: location.hash };
 }
 
 function build() {
@@ -45,9 +47,12 @@ function build() {
     localStorage.setItem("aky-panel-theme", document.documentElement.dataset.theme = dark ? "light" : "dark");
   } }, icon("moon"));
   const leave = h("button", { class: "tool", title: "Oturumu kapat", "aria-label": "Oturumu kapat", onclick: () => end() }, icon("exit"));
-  const links = PAGES.filter((p) => p.icon).map((p) => [p, h("a", { href: `#/${p.path}` }, icon(p.icon), h("span", {}, p.title))]);
+  const links = PAGES.filter((p) => p.icon).map((p) => [p, h("a", { href: `#/${p.path}`, class: PRIMARY.has(p.path) ? null : "extra", onclick: () => fold() }, icon(p.icon), h("span", {}, p.title))]);
+  const more = h("button", { class: "fold", type: "button", "aria-expanded": "false", onclick: () => fold(more.getAttribute("aria-expanded") !== "true") }, icon("more"), h("span", {}, "Diğer"));
+  const menu = h("nav", { class: "menu", "aria-label": "Bölümler" }, links.map((x) => x[1]), more);
+  const fold = (open = false) => { menu.classList.toggle("open", open); more.setAttribute("aria-expanded", String(open)); };
   const title = h("strong", {});
-  app.replaceChildren(h("header", {}, title, stamp, again, theme, leave), h("nav", { class: "menu", "aria-label": "Bölümler" }, links.map((x) => x[1])), main);
+  app.replaceChildren(h("header", {}, title, stamp, again, theme, leave), menu, main);
   shell = { main, stamp, again, title, links };
 }
 
@@ -136,7 +141,7 @@ addEventListener("hashchange", () => { scrollTo(0, 0); show().then(() => shell?.
 addEventListener("online", () => shell && show(true));
 addEventListener("aky-refresh", () => shell && show(true));
 addEventListener("storage", (e) => { if (e.key === "aky-panel-session" && !e.newValue && shell && !api.signedIn()) end(); });
-const typing = () => [...app.querySelectorAll("input:not([type=checkbox]), textarea")].some((e) => e.value); // a redraw would wipe it
+const typing = () => [...app.querySelectorAll("input:not([type=checkbox]), textarea")].some((e) => (e.tagName === "TEXTAREA" ? e.value !== e.defaultValue : e.value)); // a redraw would wipe it
 const tick = () => {
   if (api.idle()) return end("30 dakika işlem yapılmadığı için oturum kapatıldı.");
   if (document.visibilityState === "visible" && shell && !typing() && route().page.live && Date.now() - (seen.get(location.hash)?.got ?? Date.now()) > REFRESH_MS) show();

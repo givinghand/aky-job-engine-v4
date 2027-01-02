@@ -5,7 +5,7 @@ import { label } from "../labels.js";
 
 const ERRORS = {
   BAD_VALUE: "Geçersiz değer.", BAD_AREA: "Bölge adı geçersiz.", STOPPED_RESUME_FIRST: "Önce acil durdurmayı kaldır.", NO_COUNTRY_IN_SEARCH_AREA: "Arama bölgelerinde ülke yok.",
-  BAD_RECEIPT: "Makbuz numarası geçersiz. Simülasyonda SIM- ile başlamalı, gerçek başvuruda SIM- ile başlamamalı.",
+  BAD_RECEIPT: "Makbuz numarası geçersiz.",
   BAD_ANSWER: "Cevap boş veya çok uzun.", BAD_SCOPE: "Kapsam geçersiz (default, country:TR veya role:...).", ALREADY_ANSWERED: "Bu soru zaten cevaplanmış.", RESULT_UNCERTAIN: "Önce başvurunun sonucunu kaydet.",
   BAD_DECISION: "Geçersiz inceleme kararı.", FULL_TEXT_NEEDED: "Onaylamak için ilanın tam metni (en az 400 karakter) gerekli.", JOB_NOT_OVERRIDABLE: "Bu ilan artık inceleme beklemiyor.",
   NOT_WAITING_FOR_A_VERDICT: "Bu kayıt artık sonuç beklemiyor.", NOT_WAITING_FOR_A_NEW_LOOK: "Bu iş artık yeniden değerlendirme beklemiyor.",
@@ -42,7 +42,6 @@ const list = (rows, draw, none) => (rows.length ? h("ul", { class: "lines stack"
 
 export function actions(d, api) {
   if (!d) return [card("İşlem merkezi", empty("İşlem merkezi henüz veritabanında yok."))];
-  const dry = d.mode === "DRY_RUN";
   const missing = d.missing_answers ?? [], readiness = d.readiness ?? [], reviews = d.review_jobs ?? [];
   return [
     card(`Eksik aday cevapları (${num(missing.length)})`, list(missing, (key) => [h("b", {}, label(key)),
@@ -77,7 +76,7 @@ export function actions(d, api) {
       d.platforms.length > 0 && note("Bu düğme oturum açmaz, yalnız senin tamamladığını kaydeder. Oturumun operatörde geçerli olduğu doğrulanmış değildir.")),
     card(`Sonucu belirsiz başvurular (${num(d.uncertain.length)})`, list(d.uncertain, (r) => [about(r), h("small", {}, when(r.at)),
       step(api, { action: "reconcile", args: { id: r.submission_id, verdict: "SENT" }, button: "Gitti, makbuzu kaydet", question: "Başvurunun gittiğini portalda veya e-postanda gördün mü?",
-        fields: field(dry ? "Makbuz numarası (simülasyon: SIM-…)" : "Makbuz numarası", h("input", { name: "receipt", required: true, minlength: 3, maxlength: 300 })) }),
+        fields: field("Makbuz numarası", h("input", { name: "receipt", required: true, minlength: 3, maxlength: 300 })) }),
       step(api, { action: "reconcile", args: { id: r.submission_id, verdict: "NOT_SENT" }, button: "Gitmedi", question: "Başvurunun GİTMEDİĞİNDEN emin misin? İş yeniden başvurulabilir hale gelir." })], "Belirsiz sonuç yok."),
       d.uncertain.length > 0 && note("Emin olmadan \"Gitmedi\" deme.")),
     card(`Yeniden değerlendirme (${num(d.handoffs.length)})`, list(d.handoffs, (r) => [about(r), h("small", {}, label(r.reason)),

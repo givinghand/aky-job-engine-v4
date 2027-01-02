@@ -18,11 +18,11 @@ export function settings(d, api) {
     fields: h("label", { class: "field" }, h("span", {}, title), h("input", { name: "value", required: true, value, maxlength: 80 })) });
   return [
     card("Gerçek başvuru",
-      facts(["Durum", o.stopped ? "Acil durdurma açık" : o.live ? "LIVE onaylı" : "DRY_RUN (simülasyon)"], ["Bugünkü sınır", `${num(Math.min(limit, o.stage))} gerçek başvuru (pilot aşaması ${num(o.stage)}, üst sınır ${num(limit)})`],
+      facts(["Durum", o.stopped ? "Acil durdurma açık" : o.live ? "Gerçek gönderim onaylı" : "Gerçek gönderim kapalı"], ["Bugünkü sınır", `${num(Math.min(limit, o.stage))} gerçek başvuru (pilot aşaması ${num(o.stage)}, üst sınır ${num(limit)})`],
         ["Onay", auth ? [when(auth.at), ", bitiş ", when(auth.expires_at), `, ${auth.countries.join(" ")}`] : "Yok"]),
       !o.live && !o.stopped && step(api, { action: "go_live", args: { statement: "I APPROVE LIVE SENDING" }, button: "LIVE başvuruyu onayla",
         question: `Gerçek iş başvuruları açılsın mı? Arama bölgeleri: ${areas}. Önce günde 1 başvuru; ilki doğrulanınca 3; üç hatasız günden sonra 10. Onay 90 gün geçerlidir.` }),
-      o.live && set("mode", "DRY_RUN", "DRY_RUN'a dön", "Gerçek gönderim kapatılsın mı? Yeniden açmak için yeni onay gerekir."),
+      o.live && set("mode", "DRY_RUN", "Gerçek gönderimi kapat", "Gerçek gönderim kapatılsın mı? Yeniden açmak için yeni onay gerekir."),
       note("Hazır olmayan motor onaydan sonra da gönderim yapmaz. Değişiklikler bir sonraki koşuda geçerli olur. ", h("a", { href: "#/mudahale" }, "Engelleri gör"))),
     card("Motorlar", h("ul", { class: "lines stack" }, (o.motors ?? []).map((m) => h("li", {}, h("div", {}, h("b", {}, label(m.motor)), h("small", {}, m.requested === "ON" ? "Açık" : "Kapalı")),
       step(api, { action: "motor", args: { motor: m.motor, value: m.requested === "ON" ? "OFF" : "ON" }, button: m.requested === "ON" ? "Kapat" : "Aç",
@@ -31,7 +31,7 @@ export function settings(d, api) {
     card("Sınır ve arama bölgeleri",
       typed("daily_limit", limit, "Üst sınırı kaydet", "Günlük üst sınır kaydedilsin mi? Pilot aşaması bunun altında kalabilir.", "Günlük üst sınır (1-10)"),
       typed("search_areas", areas, "Bölgeleri kaydet", "Arama bölgeleri kaydedilsin ve açık ilanlar yeniden puanlansın mı?", "Bölgeler (ISTANBUL, TR, EU, UK, ME, NA, ANZ, REMOTE, ALL)"),
-      auth && note(`Onayın kapsadığı ülkeler: ${auth.countries.join(" ")}. Yeni bölge eklersen gerçek başvuru için DRY_RUN'a dönüp yeniden onay ver.`)),
+      auth && note(`Onayın kapsadığı ülkeler: ${auth.countries.join(" ")}. Yeni bölge eklersen gerçek gönderimi kapatıp yeniden onay ver.`)),
     card("Bildirimler ve dosyalar",
       facts(["Gmail bildirimleri", mail ? "Açık" : "Kapalı"], ["CV silme", remove ? "Açık" : "Kapalı"]),
       set("gmail_notices", !mail, mail ? "Bildirimleri kapat" : "Bildirimleri aç", mail ? "Sana giden sistem e-postaları kapatılsın mı?" : "Sana özet ve CV arşivi e-postaları gönderilsin mi?"),

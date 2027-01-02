@@ -6,6 +6,14 @@
 - Documents are asked again at the click and used only with the posting's path and recorded SHA-256. No sample data or dashboard fallback remains. Chrome asks once per site for the right to read it.
 - An edited (or restored) letter is a new pack version with its own files; the old letter PDF is not offered meanwhile, and a sent letter cannot be edited. Rewrites no longer replace the files of the owner's wording.
 - The extension is told which posting a page is only when the address names exactly one.
+
+## Panel redesign (migration 0033)
+
+- The front page is one table of every posting (cards below 1200 px) with views, category tabs and filters that work on the whole list; each posting has its own page with documents, letter editor, score, full text and history.
+- Copy and download ask the database for the posting's current pack at the click; a file that does not carry the recorded fingerprint is not saved.
+- No simulation wording or figures on the panel. `jobs_audit.json` can be downloaded from the front page.
+- 0033 adds `public.aky_posting()` (read only) and a "being made again" mark to the list of the day.
+
 ## Posting data (migration 0031)
 
 - Work area, industry, level, country, city, work model, employment type and publication-date precision for every posting (`pipelines/facts.py`), read by the panel through `public.aky_job_facts()`.
