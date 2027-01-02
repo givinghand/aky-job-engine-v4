@@ -18,6 +18,8 @@ def test_facts_read_what_is_there_and_guess_nothing():
     assert facts.place("Doha, Qatar") == ("QA", "Doha")
     assert facts.place("Austin, TX") == ("US", None)
     assert facts.place("Remote") == (None, None)
+    assert facts.place("Reno, Nevada") == ("US", None)
+    assert facts.level("Project Planner") == "SPECIALIST"
     assert facts.level("Planlama Şefi") == "LEAD_CHIEF"
     assert facts.employment("Cost Engineer", None, "This is a full-time, permanent position.") == "FULL_TIME"
     assert facts.employment("Contracts Manager", None, "manages contracts") is None

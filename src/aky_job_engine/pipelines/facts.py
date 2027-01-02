@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from ..database import Conn
 from . import enrich
 
-VERSION = "facts-1"
+VERSION = "facts-2"
 
 
 def plain(text: str) -> str:
@@ -90,8 +90,12 @@ PLACES: dict[str, str] = {
     "PH": r"philippines|manila",
     "AU": r"australia|sydney|melbourne|brisbane|\bperth\b|adelaide",
     "NZ": r"new zealand|auckland",
-    "CA": r"canada|toronto|vancouver|montreal|calgary",
-    "US": r"united states|\bu\.?s\.?a?\b|new york|san francisco|texas|chicago|denver|houston|los angeles|seattle|california|virginia|ohio|atlanta|dallas|austin|phoenix|boston",
+    "CA": r"canada|toronto|vancouver|montreal|calgary|ontario|quebec|alberta|british columbia|ottawa|edmonton",
+    "US": r"united states|\bu\.?s\.?a?\b|new york|san francisco|texas|chicago|denver|houston|los angeles|seattle|california|virginia|ohio|atlanta|dallas|austin|phoenix|boston|"
+    r"alabama|arizona|arkansas|colorado|connecticut|delaware|florida|illinois|indiana|\biowa\b|kansas|kentucky|louisiana|maryland|massachusetts|michigan|minnesota|"
+    r"mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|north carolina|north dakota|oklahoma|oregon|pennsylvania|rhode island|south carolina|"
+    r"south dakota|tennessee|\butah\b|vermont|washington|wisconsin|wyoming|abilene|\breno\b|portland|san jose|san diego|sacramento|las vegas|salt lake|charlotte|columbus|"
+    r"nashville|memphis|detroit|miami|orlando|tampa|pittsburgh|philadelphia|minneapolis",
     "ZA": r"south africa|johannesburg|cape town",
     "NG": r"nigeria|lagos",
     "SN": r"senegal|dakar",
@@ -146,6 +150,8 @@ US_STATE = re.compile(
     r",\s?(AL|AK|AZ|AR|CA|CO|CT|DC|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VA|VT|WA|WI|WV|WY)\b"
 )
 LEVELS = {"SUPERVISOR": "LEAD_CHIEF", "JUNIOR": "ENGINEER"}
+# Titles that name a job but no rank.
+PROFESSIONAL = r"planner|scheduler|analyst|consultant|coordinator|estimator|surveyor|advis[eo]r|officer|administrator|koordinator|danisman"
 
 
 def work_area(title: str, text: str) -> tuple[str, list[str]]:
@@ -165,6 +171,11 @@ def industries(company: str, title: str, text: str) -> list[str]:
 
 def level(title: str) -> str:
     got = enrich.seniority(title)
+    if got == "UNKNOWN":
+        if re.search(r"superintendent|supervisor|foreman", plain(title)):
+            return "LEAD_CHIEF"
+        if re.search(PROFESSIONAL, plain(title)):
+            return "SPECIALIST"
     return LEVELS.get(got, got)
 
 

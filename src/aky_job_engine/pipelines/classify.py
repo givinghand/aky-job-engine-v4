@@ -14,7 +14,7 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-14"
+VERSION = "rules-15"
 AUTHORIZATION = "work_authorization_outside_turkiye"
 SALARY = "salary_expectation"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
@@ -232,6 +232,8 @@ def score(
         s.family = body[0] if body else "PROJECT_CONTROLS_PMO"
     # The duties the text really names. A title alone says nothing about them, and repeating one word adds nothing.
     office = max(0, min(25, 9 + 4 * len(duties(text))) - 7 * site - 2 * min(quantity, 3))
+    if len(text) < FULL_TEXT:
+        office = max(office, 17)  # a missing text is unknown, not a mismatch; the cap below keeps it from ranking high
     # "Remote, Philippines" is still tied to a country we do not know; only an open remote job is not.
     place_left = re.sub(
         r"\b(remote|worldwide|anywhere|global(ly)?|international|hybrid|or|and)\b|[^\w]", "", location, flags=re.I
