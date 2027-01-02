@@ -133,7 +133,7 @@ def describe(conn: Conn) -> int:
     return len(rows)
 
 
-DUE = """select v.id, v.job_id, v.build_input, v.storage_keys, j.title, j.description, c.legal_name as company,
+DUE = """select v.id, v.job_id, v.build_input, v.storage_keys, v.letter_edited, j.title, j.description, c.legal_name as company,
         coalesce(s.role_family, 'PROJECT_CONTROLS_PMO') as role_family, v.letter_info->>'v' as done
     from cv_variants v join job_postings j on j.id = v.job_id join companies c on c.id = j.company_id
     left join lateral (select role_family from job_scores where job_id = j.id order by evaluated_at desc, id desc limit 1) s on true
@@ -189,7 +189,13 @@ def write_one(conn: Conn, s: Settings, store: Storage, row: dict[str, Any], stam
         conn.commit()
         return
     given = [[x.text, x.fact_ids] for x in lines]
-    if (row["build_input"] or {}).get("letter") != given:  # the files of this pack still carry another letter
+    if row["letter_edited"] is not None or (row["build_input"] or {}).get("edited_sha"):
+        # The files carry the owner's wording. The new automatic letter is kept for the day the owner goes back to it.
+        conn.execute(
+            "update cv_variants set build_input = build_input || %s::jsonb where id = %s",
+            (json.dumps({"letter_auto": given}), row["id"]),
+        )
+    elif (row["build_input"] or {}).get("letter") != given:  # the files of this pack still carry another letter
         content = hashlib.sha256(
             "\n".join([*validate_flat(compose.cv(family, req, s, title, text)), *(x.text for x in lines)]).encode()
         ).hexdigest()
@@ -212,33 +218,93 @@ def validate_flat(doc: Any) -> list[str]:
     return flat(doc)
 
 
-def score_edits(conn: Conn, s: Settings, store: Storage) -> int:
-    """The owner's wording: scored, and its files made again so that PDF, copied text and extension say the same."""
-    rows = conn.execute(
-        """select v.id, v.job_id, v.letter_edited, v.storage_keys, j.title, j.description, c.legal_name as company,
-               coalesce(s.role_family, 'PROJECT_CONTROLS_PMO') as role_family
-           from cv_variants v join job_postings j on j.id = v.job_id join companies c on c.id = j.company_id
-           left join lateral (select role_family from job_scores where job_id = j.id order by evaluated_at desc, id desc limit 1) s on true
-           where v.letter_edited is not null and v.letter_edited_info is null and v.passed and v.storage_keys <> '{}'
-             and not exists (select 1 from applications a where a.job_id = v.job_id and not a.dry_run
-               and a.state in ('SUBMITTING','SUBMITTED_UNVERIFIED','APPLIED_CONFIRMED'))"""
-    ).fetchall()
-    done = 0
-    for r in rows:
-        title, text = r["title"], r["description"] or ""
-        language = "tr" if compose.is_turkish(r["letter_edited"]) else "en"
+EDITS = """select v.*, j.title, j.description, c.legal_name as company,
+        coalesce(s.role_family, 'PROJECT_CONTROLS_PMO') as role_family
+    from cv_variants v join job_postings j on j.id = v.job_id join companies c on c.id = j.company_id
+    left join lateral (select role_family from job_scores where job_id = j.id order by evaluated_at desc, id desc limit 1) s on true
+    where v.passed and v.files_deleted_at is null and v.storage_keys <> '{}' and v.quarantined_at is null
+      and v.version = (select max(x.version) from cv_variants x where x.job_id = v.job_id and x.passed)
+      and letter_pending(v.id)"""
+
+
+def new_version(conn: Conn, s: Settings, store: Storage, row: dict[str, Any]) -> None:
+    """The owner's wording, or the way back from it, as a new version of the pack: the same CV files, new letter files,
+    new paths. The version before keeps its files as they were."""
+    edited = row["letter_edited"]
+    given = dict(row["build_input"] or {})
+    title = given.get("title") or row["title"]
+    company = given.get("company") or row["company"]
+    text = given.get("text") or row["description"] or ""
+    family = given.get("family") or row["role_family"]
+    auto = given.get("letter_auto") or given.get("letter") or []
+    mark = None
+    if edited is None:
+        lines = [Line(t, ids) for t, ids in auto] or letters.compose_letter(
+            company, compose.target_title(title), family, extract(title, text), text
+        )[0]
+        given.pop("edited_sha", None)
+        given.pop("letter_auto", None)
+    else:
+        lines = [Line(p.strip(), ["closing"]) for p in re.split(r"\n\s*\n", edited) if p.strip()]
+        language = "tr" if compose.is_turkish(edited) else "en"
         mark = letters.quality(
-            r["letter_edited"],
-            r["company"],
-            compose.target_title(title),
-            extract(title, text),
-            language,
-            f"{title}\n{text}",
+            edited, company, compose.target_title(title), extract(title, text), language, f"{title}\n{text}"
         )
+        given["letter_auto"] = auto
+        given["edited_sha"] = hashlib.sha256(edited.encode()).hexdigest()
+    given["letter"] = [[x.text, x.fact_ids] for x in lines]
+    pack = tailor.render(s, title, company, text, family, lines)
+    if docs.check_pdf(pack.files["cover_letter_pdf"][0], [x.text for x in lines], 2):
+        raise ValueError("LETTER_FILE_UNREADABLE")
+
+    number = scalar(conn, "select coalesce(max(version), 0) + 1 from cv_variants where job_id = %s", (row["job_id"],))
+    paths, hashes, files = {}, {}, {}
+    for kind, path in row["storage_keys"].items():
+        name = re.sub(r"_r[0-9a-f]{8}(?=\.[a-z]+$)", "", path.rsplit("/", 1)[-1])
+        paths[kind] = f"jobs/{row['job_id']}/v{number}/{name}"
+        if kind.startswith("cv_"):  # the CV does not change: the very same bytes
+            raw, mime = store.get(path), tailor.PDF if kind == "cv_pdf" else tailor.DOCX
+            if hashlib.sha256(raw).hexdigest() != row["file_hashes"].get(kind):
+                raise ValueError("CV_FILE_CHANGED")
+        else:
+            raw, mime = pack.files[kind]
+        files[kind] = (raw, mime)
+        hashes[kind] = hashlib.sha256(raw).hexdigest()
+
+    # the input hash moves on, so that the same posting and profile lead to this version and not to the one before
+    conn.execute("update cv_variants set input_hash = input_hash || ':replaced-' || id where id = %s", (row["id"],))
+    new = one(
+        conn,
+        """insert into cv_variants (job_id, version, profile, fact_map, requirements, content_hash, input_hash, ats_validation,
+               passed, job_revision, master_sha256, build_input, letter_text, letter_short, letter_language, letter_info,
+               letter_edited, letter_edited_info, held_by)
+           select job_id, %(n)s, profile, fact_map, requirements, %(content)s, %(input)s, ats_validation, passed,
+               job_revision, master_sha256, %(given)s, letter_text, letter_short, letter_language, letter_info,
+               letter_edited, %(mark)s, held_by from cv_variants where id = %(old)s returning id""",
+        {
+            "n": number,
+            "content": pack.content_hash,
+            "input": row["input_hash"],
+            "given": json.dumps(given),
+            "mark": None if mark is None else json.dumps(mark),
+            "old": row["id"],
+        },
+    )
+    tailor.keep_files(conn, store, new["id"], paths, tailor.Pack(files, hashes, "", {}, [], {}))
+    conn.execute(
+        """update applications set cv_variant_id = %s, updated_at = now() where cv_variant_id = %s
+           and state not in ('SUBMITTING','SUBMITTED_UNVERIFIED','APPLIED_CONFIRMED')""",
+        (new["id"], row["id"]),
+    )
+    audit(conn, "cv_variants", new["id"], "LETTER_VERSION", {"version": number, "edited": edited is not None})
+
+
+def score_edits(conn: Conn, s: Settings, store: Storage) -> int:
+    """The owner's wording: scored, and made a new version so that PDF, copied text and extension say the same."""
+    done = 0
+    for r in conn.execute(EDITS).fetchall():
         try:
-            lines = [Line(p.strip(), ["closing"]) for p in re.split(r"\n\s*\n", r["letter_edited"]) if p.strip()]
-            put_letter(conn, s, store, r, lines)
-            conn.execute("update cv_variants set letter_edited_info = %s where id = %s", (json.dumps(mark), r["id"]))
+            new_version(conn, s, store, r)
             conn.commit()
             done += 1
         except Exception as exc:  # one posting stops no other

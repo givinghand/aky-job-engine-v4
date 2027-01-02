@@ -30,10 +30,10 @@ GET sorgu parametreleri de `p_body` içinde verilir.
 |---|---|---|
 | `GET /v4/assistant/jobs` | `q, source, country, min_score, preparation_status, application_status, limit (≤50), offset` (hepsi isteğe bağlı) | `{total, items:[Job]}` |
 | `GET /v4/assistant/jobs/{job_id}` | | `Job` ve `description` |
-| `GET /v4/assistant/match` | `url` | `{job_id}` veya `{job_id: null}`; izleme parametreleri ve bağlantı biçimi fark etmez |
+| `GET /v4/assistant/match` | `url` | `{job_id}` veya `{job_id: null}`; yalnız adres tek bir ilanı gösteriyorsa. İzleme parametreleri fark etmez; ortak kariyer sayfası adresi hiçbir ilanı göstermez |
 | `POST /v4/assistant/intake` | `url, title, employer` zorunlu; `apply_url, location, full_text, source, requisition_id` | `{state: "KNOWN", job_id}` veya `{state: "ACCEPTED", intake_id}` |
 | `POST /v4/assistant/jobs/{job_id}/prepare` | | `{state: "QUEUED" \| "READY"}` |
-| `GET /v4/assistant/jobs/{job_id}/documents` | | `{cv_revision, documents:[{kind, name, bucket, path, sha256}]}` |
+| `GET /v4/assistant/jobs/{job_id}/documents` | | `{job_id, cv_revision, cover_current, cover_letter_text, documents:[{kind, name, bucket, path, sha256}]}` |
 | `GET /v4/assistant/jobs/{job_id}/answers` | | `{salary_expectation, profile:{full_name, first_name, last_name, email, phone}, answers:{anahtar: değer}}` |
 | `GET /v4/assistant/jobs/{job_id}/contacts` | | `{contacts:[{name, role, email, source, source_url, selected}]}` |
 | `GET /v4/assistant/jobs/{job_id}/drafts` | | `{drafts:[{language, subject, body, body_after_application, to, state, sent_at}]}` |
@@ -46,6 +46,11 @@ preparation_status, cv_revision, documents_ready, contacts_ready, drafts_ready, 
 `source` (intake): `linkedin`, `kariyer.net`, `company_site`, `other` (Indeed ve Glassdoor `other`).
 
 ### Belge indirme
+
+İstemci, kullanmadan hemen önce `documents` yanıtını yeniden ister ve şunlar tutmuyorsa dosyayı kullanmaz: `job_id`,
+`path` değerinin `jobs/{job_id}/` ile başlaması, SHA-256. Ön yazı düzenlendiğinde yeni PDF hazır olana kadar
+`cover_current` false döner ve `cover_letter_*` dosyaları listede olmaz; metin yeni metindir. Her düzenleme yeni bir
+`cv_revision` olur.
 
 `documents` içindeki her dosya için kısa ömürlü bağlantı:
 

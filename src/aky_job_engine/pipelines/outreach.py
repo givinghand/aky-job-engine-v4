@@ -299,7 +299,8 @@ def send(conn: Conn, s: Settings, mail: Mail | None = None, store: Storage | Non
         "select id from outreach where dry_run = %s and state = 'OUTREACH_READY' order by id", (s.dry_run,)
     ).fetchall():
         o = one(conn, JOIN + "where o.id = %s for update of o", (row["id"],))
-        if o["state"] != "OUTREACH_READY":
+        # an edited letter whose PDF is not made yet: the mail waits for it
+        if o["state"] != "OUTREACH_READY" or scalar(conn, "select letter_pending(%s)", (o["cv_variant_id"],)):
             conn.commit()
             continue
         conn.execute("select pg_advisory_xact_lock(hashtext('aky-send'))")  # limits are counted by one runner at a time

@@ -9,6 +9,7 @@ import io
 import json
 import re
 from collections import defaultdict
+from difflib import SequenceMatcher
 from typing import Any
 
 from pypdf import PdfReader
@@ -29,7 +30,7 @@ MECHANICAL = (
     "on the technical side, my systems are as follows",
 )
 # every open posting the owner can still apply to, with the newest pack that is on offer
-OFFERED = """select a.job_id, j.title, j.description, c.legal_name as company, v.id as variant, v.version, v.storage_keys,
+OFFERED = """select a.job_id, j.title, j.description, j.location, c.legal_name as company, v.id as variant, v.version, v.storage_keys,
        v.file_hashes, v.master_sha256, v.letter_text, v.created_at,
        coalesce(sc.role_family, 'PROJECT_CONTROLS_PMO') as role_family
     from assisted_jobs() a join job_postings j on j.id = a.job_id join companies c on c.id = j.company_id
@@ -55,6 +56,31 @@ def _same(found: dict[str, list[tuple[int, str]]]) -> dict[str, int]:
     }
 
 
+def _why(found: dict[str, list[tuple[int, str]]], seen: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """For postings that differ and still share a document: how far apart the postings really are. Numbers only."""
+    out = []
+    for group in found.values():
+        if len({d for _, d in group}) < 2:
+            continue
+        rows = [seen[j] for j, _ in group]
+        first = rows[0]
+        out.append(
+            {
+                "jobs": [j for j, _ in group],
+                "same_title_shown": len({r["shown"] for r in rows}) == 1,
+                "same_location": len({r["location"] for r in rows}) == 1,
+                "same_requirements": len({r["wanted"] for r in rows}) == 1,
+                "posting_likeness": round(
+                    min(
+                        SequenceMatcher(None, first["posting"], r["posting"], autojunk=False).ratio() for r in rows[1:]
+                    ),
+                    2,
+                ),
+            }
+        )
+    return out
+
+
 def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
     master = validate.master_hash()
     bad: dict[str, int] = defaultdict(int)
@@ -62,6 +88,7 @@ def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
         k: defaultdict(list) for k in ("cv", "letter", "cv_text", "letter_text")
     }
     entries = []
+    seen: dict[int, dict[str, Any]] = {}
     open_postings = offered = 0
     for row in conn.execute(OFFERED).fetchall():
         open_postings += 1
@@ -74,6 +101,13 @@ def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
         shown = compose.target_title(title)
         body = hashlib.sha256(f"{shown}\n{posting}".encode()).hexdigest()
         keys, hashes, raws = row["storage_keys"], row["file_hashes"] or {}, {}
+        req = extract(title, posting)
+        seen[job] = {
+            "shown": shown,
+            "posting": posting,
+            "location": row["location"] or "",
+            "wanted": json.dumps([sorted(req.matched), sorted(req.gaps)]),
+        }
         for kind in ("cv_pdf", "cover_letter_pdf"):
             path = keys.get(kind, "")
             if not path.startswith(f"jobs/{job}/v{row['version']}/"):
@@ -94,7 +128,7 @@ def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
             problems.append("BUILT_FROM_ANOTHER_BASE_CV")
         if cv := raws.get("cv_pdf"):
             text = docs.pdf_text(cv)
-            summary = compose.cv(row["role_family"], extract(title, posting), s, title, posting).summary
+            summary = compose.cv(row["role_family"], req, s, title, posting).summary
             if len(PdfReader(io.BytesIO(cv)).pages) != 3:
                 problems.append("CV_NOT_THREE_PAGES")
             if "mastercurriculum" in _flat(text):
@@ -145,9 +179,11 @@ def run(conn: Conn, s: Settings, store: Storage) -> dict[str, Any]:
         "open_not_applied": open_postings,
         "with_documents": offered,
         "without_documents": open_postings - offered,
+        "without_documents_jobs": [e["job_id"] for e in entries if e["status"] == "NO_DOCUMENT"],
         "failed": sum(e["status"] == "FAILED" for e in entries),
         "problems": dict(sorted(bad.items())),
         "identical": {k: _same(v) for k, v in same.items()},
+        "shared_by_different_postings": _why(same["letter_text"], seen),
     }
     report = json.dumps({"counts": counts, "postings": entries}, ensure_ascii=False, indent=1)
     store.put(REPORT, report.encode(), "application/json")

@@ -241,7 +241,7 @@ def build(conn: Conn, s: Settings, job: dict[str, Any], store: Storage) -> dict[
     # the owner's own wording of the letter stays with the posting; its file is made from it in this same run
     conn.execute(
         """update cv_variants set letter_edited = (select o.letter_edited from cv_variants o where o.job_id = %(j)s
-               and o.id <> %(i)s and o.letter_edited is not null order by o.version desc limit 1) where id = %(i)s""",
+               and o.id <> %(i)s order by o.version desc limit 1) where id = %(i)s""",  # the latest choice, also "none"
         {"j": job["id"], "i": row["id"]},
     )
     audit(

@@ -26,14 +26,6 @@
         <span>Publishable (Anon) Key</span>
         <input id="cfg-publishable-key" type="text" placeholder="eyJ..." />
       </label>
-      <label class="field">
-        <span>Bridge URL (opsiyonel)</span>
-        <input id="cfg-bridge-url" type="url" placeholder="https://xxxx.supabase.co/functions/v1/aky-bridge" />
-      </label>
-      <label class="check">
-        <input id="cfg-mock-mode" type="checkbox" />
-        <span>Mock / Test modu (çevrimdışı örnek veri)</span>
-      </label>
       <div class="row">
         <button id="btn-save-config" type="button">Ayarları Kaydet</button>
       </div>
@@ -62,6 +54,8 @@
         <button id="btn-scan-tab" type="button">Sayfayı Oku</button>
       </div>
       <div id="page-job-box" class="muted">İlan sayfasını açıp "Sayfayı Oku" düğmesine basın.</div>
+      <p id="page-status" class="status"></p>
+      <button id="btn-keep-previous" class="ghost hidden" type="button"></button>
       <div id="page-job-actions" class="row hidden">
         <button id="btn-intake-job" type="button">Merkezi Sisteme Aktar</button>
         <button id="btn-match-job" class="ghost" type="button">Eşleşen İlanı Bul</button>
@@ -69,6 +63,11 @@
     </section>
 
     <section id="panel-bundle" class="hidden">
+      <section id="page-guard" class="card warn-card hidden">
+        <p id="page-guard-text"></p>
+        <button id="btn-confirm-page" type="button"></button>
+      </section>
+
       <section class="card">
         <div class="row between">
           <div>
@@ -89,6 +88,7 @@
           <h2>V18 Belgeler</h2>
           <button id="btn-prepare-pack" class="ghost hidden" type="button">Paketi Hazırla</button>
         </div>
+        <p id="docs-status" class="status"></p>
         <div id="docs-box" class="stack"></div>
       </section>
 
