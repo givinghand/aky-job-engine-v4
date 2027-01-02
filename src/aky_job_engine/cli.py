@@ -168,7 +168,7 @@ def _discover(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, An
 def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
     from .adapters.gmail import Gmail, configured
     from .adapters.storage import storage
-    from .pipelines import channels, digest, enrich, manual, packs, readiness, reconcile, submit
+    from .pipelines import channels, datacheck, digest, enrich, facts, manual, packs, readiness, reconcile, submit
     from .state import motors
 
     work = _work(conn, s, a)
@@ -195,7 +195,10 @@ def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any
         conn.commit()
     out["hand_out"] = submit.hand_out(conn, s)
     out["api_submission"] = motors.run(conn, s, "api_submission", work["api_submission"])
+    out["facts"] = facts.run(conn)
     out["application_page"] = enrich.numbers(conn)
+    # once the data was cleaned, whatever a simulated run left behind goes out again at the end of the next run
+    out["kept_clean"] = datacheck.keep_clean(conn, storage(s))
     if mail is not None:
         out["digest"] = digest.run(conn, s, mail, storage(s))
     out["todoist"] = manual.sync(conn, s)
@@ -472,6 +475,14 @@ def _store_backup(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str
         f"backups/aky-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.enc", Path(a.path).read_bytes(), "application/octet-stream"
     )
     return {"stored": True}
+
+
+def _data_check(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
+    from .adapters.storage import storage
+    from .pipelines import datacheck
+
+    store = storage(s)
+    return datacheck.clean(conn, store) if a.command == "data-clean" else datacheck.report(conn, store)
 
 
 def _scope(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any]:
@@ -796,6 +807,8 @@ def parser() -> argparse.ArgumentParser:
     cmd("bridge-batch-test", _bridge_test)
     cmd("bridge-chain-test", _bridge_test)
     cmd("counters", _counters)
+    cmd("data-audit", _data_check)
+    cmd("data-clean", _data_check)
     cmd("live-readiness", _live_readiness)
     cmd("safeguards-check", _safeguards_check)
     c = cmd("dashboard", _dashboard)
