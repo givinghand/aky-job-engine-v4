@@ -6,6 +6,8 @@ go into the private bucket, and the panel reads the same rows for its owner.
 
 from __future__ import annotations
 
+import base64
+import gzip
 import json
 import re
 import time
@@ -15,6 +17,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from ..adapters.storage import Storage
 from ..database import Conn, audit, scalar
@@ -107,6 +112,29 @@ def check_links(conn: Conn, client: httpx.Client | None = None, pause: float = 1
             counts["closed"] += 1
         conn.commit()
     return {"checked": len(rows), "results": dict(counts)}
+
+
+def sealed_sample(conn: Conn, public_key: str, size: int = 30) -> str:
+    """A sample of open suitable postings with their stored fields, readable only with the private half of the given key.
+
+    The owner allowed this on 2 January 2027 for the check of the classification: the run log is public, so what is
+    printed is encrypted. Only the posting itself and its fields go in, nothing about the owner."""
+    rows = conn.execute(
+        """select j.id as job_id, j.title, c.legal_name as company, j.location, j.workplace_type, j.work_area, j.work_area_tags,
+             j.industry, j.level, j.country_code, j.city, j.work_model, j.employment_type, j.status, j.description
+           from job_postings j join companies c on c.id = j.company_id
+           where j.duplicate_of is null and j.status in ('SHORTLISTED','REVIEW_REQUIRED') and length(coalesce(j.description, '')) >= 400
+           order by md5(j.id::text) limit %s""",
+        (size,),
+    ).fetchall()
+    conn.commit()
+    key = serialization.load_der_public_key(base64.b64decode(public_key, validate=True))
+    if not isinstance(key, rsa.RSAPublicKey) or key.key_size < 3072:
+        raise ValueError("SAMPLE_KEY_TOO_WEAK")
+    secret = Fernet.generate_key()
+    oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+    body = Fernet(secret).encrypt(gzip.compress(json.dumps(rows, ensure_ascii=False, default=str).encode()))
+    return base64.b64encode(key.encrypt(secret, oaep)).decode() + "." + body.decode()
 
 
 def _count(conn: Conn, sql: str) -> dict[str, int]:

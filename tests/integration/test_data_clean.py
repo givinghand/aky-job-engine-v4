@@ -113,3 +113,28 @@ def test_a_link_is_gone_only_on_404_and_a_platform_is_never_asked(conn, settings
     assert rows[ids[0]]["status"] == "CLOSED" and rows[ids[1]]["status"] == "SHORTLISTED"
     assert "www.linkedin.com" not in asked and got["results"]["closed"] == 1
     assert datacheck.report(conn, storage(settings))["consistency_open"]["checked"] > 0
+
+
+def test_the_sample_is_readable_only_with_the_private_key(conn):
+    import base64
+    import gzip
+    import json
+
+    from cryptography.fernet import Fernet
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    demo.collect(conn)
+    classify.run(conn)
+    conn.execute("update job_postings set description = repeat('planning ', 60) where status = 'SHORTLISTED'")
+    conn.commit()
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    public = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    sealed = datacheck.sealed_sample(conn, base64.b64encode(public).decode(), 3)
+    assert "planning" not in sealed and "Manager" not in sealed
+    head, body = sealed.split(".", 1)
+    secret = key.decrypt(
+        base64.b64decode(head), padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+    )
+    rows = json.loads(gzip.decompress(Fernet(secret).decrypt(body.encode())))
+    assert len(rows) == 3 and rows[0]["title"] and rows[0]["description"].startswith("planning")
