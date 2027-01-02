@@ -160,12 +160,10 @@ def _cap(text: str) -> str:
 
 def place_of(location: str) -> str:
     """The posting's place as a letter can name it, or nothing when the field is not one plain place."""
-    got = location.strip().strip(",")
-    if (
-        not got
-        or len(got) > 40
-        or re.search(r"[;|/\d()]|remote|multiple|various|hybrid|flexible|uzaktan|hibrit", got, re.I)
-    ):
+    got = re.sub(r"\([^)]*\)", " ", location)  # "(On-site)", "(Hybrid)"
+    got = re.sub(r"(?i)[\s,\u2013-]*\b(on-?site|hybrid|hibrit)\b", " ", got)
+    got = " ".join(got.split()).strip(" ,-\u2013")
+    if not got or len(got) > 60 or re.search(r"[;|/\d()]|remote|multiple|various|flexible|uzaktan", got, re.I):
         return ""
     return got
 
