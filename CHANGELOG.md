@@ -1,5 +1,10 @@
 # Değişiklikler
 
+## facts-4, rules-16
+
+- A sample of open postings read against their full text showed wrong or missing fields: procurement buyer, project engineer, BMS/SCADA, co-ordinator, student placement, part-time offered only as an option, country named in the title, work model stated as "Work pattern" or "Telework type", "AI infrastructure" read as infrastructure.
+- Student placements in other languages and paralegal posts no longer reach the shortlist.
+
 ## Panel: salary, company site, posting's own lists, offers (migration 0035)
 
 - The salary is the sentence of the posting that states a pay figure, shown as written and filterable; otherwise it says it is not stated.

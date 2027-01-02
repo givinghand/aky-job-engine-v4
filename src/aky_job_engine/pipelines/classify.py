@@ -14,7 +14,7 @@ from ..database import Conn, audit, scalar
 from ..settings import config, data
 from ..state.idempotency import enqueue
 
-VERSION = "rules-15"
+VERSION = "rules-16"
 AUTHORIZATION = "work_authorization_outside_turkiye"
 SALARY = "salary_expectation"
 FULL_TEXT = 400  # characters; a shorter posting has a title but no criteria to judge or tailor to
@@ -64,8 +64,14 @@ def family_of(title: str) -> str | None:
     return None
 
 
+# Student placements in other languages than the exclusion list knows, and legal assistant work.
+NOT_A_CAREER_POST = re.compile(r"\b(stagiaire|stajyer|praktikant\w*|werkstudent\w*|paralegal)\b", re.I)
+
+
 def prefilter(title: str) -> str | None:
     """Reason a title is out, or None if the posting deserves a full look."""
+    if NOT_A_CAREER_POST.search(title):
+        return "UNRELATED_FUNCTION"
     for reason, patterns in config("search_profiles")["excluded_titles"].items():
         if _rx(tuple(patterns)).search(title):
             return reason
