@@ -13,7 +13,7 @@ from typing import Any
 
 from ..adapters import documents as docs
 from ..adapters.storage import Storage
-from ..database import Conn, audit, scalar
+from ..database import Conn, audit, one, scalar
 from ..log import error_code, log
 from ..settings import Settings
 from . import classify, compose, letters, tailor
@@ -219,6 +219,28 @@ def score_edits(conn: Conn) -> int:
         conn.execute("update cv_variants set letter_edited_info = %s where id = %s", (json.dumps(mark), r["id"]))
     conn.commit()
     return len(rows)
+
+
+def numbers(conn: Conn) -> dict[str, Any]:
+    """Counts only, for the run's public log: what the application page holds."""
+    base = """with x as (select a.*, j.category, j.seniority, v.letter_text, v.letter_language, v.letter_info
+        from assisted_jobs() a join job_postings j on j.id = a.job_id
+        left join lateral (select * from cv_variants c where c.job_id = a.job_id and c.passed and c.files_deleted_at is null
+          and c.storage_keys <> '{}' order by version desc limit 1) v on true where a.application_status = 'NOT_APPLIED')"""
+    totals = (
+        base
+        + """ select count(*) as open, count(*) filter (where documents_ready) as cv, count(letter_text) as letters,
+        count(*) filter (where letter_language = 'tr') as letters_tr,
+        count(*) filter (where letter_info->'errors' <> '[]') as letters_refused,
+        round(avg((letter_info->>'score')::int) filter (where letter_text is not null)) as letter_score_average,
+        count(*) filter (where drafts_ready) as drafts, count(*) filter (where contacts_ready) as with_contact from x"""
+    )  # noqa: S608
+    got = dict(one(conn, totals))
+    got["letter_score_average"] = int(got["letter_score_average"] or 0)
+    for key in ("category", "seniority"):
+        rows = conn.execute(base + f" select coalesce({key}, 'NONE') as k, count(*) as n from x group by 1").fetchall()  # noqa: S608
+        got[key] = {r["k"]: r["n"] for r in rows}
+    return got
 
 
 def run(conn: Conn, s: Settings, store: Storage, limit: int = 80) -> dict[str, int]:

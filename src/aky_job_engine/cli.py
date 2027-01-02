@@ -195,6 +195,7 @@ def _process(conn: db.Conn, s: Settings, a: argparse.Namespace) -> dict[str, Any
         conn.commit()
     out["hand_out"] = submit.hand_out(conn, s)
     out["api_submission"] = motors.run(conn, s, "api_submission", work["api_submission"])
+    out["application_page"] = enrich.numbers(conn)
     if mail is not None:
         out["digest"] = digest.run(conn, s, mail, storage(s))
     out["todoist"] = manual.sync(conn, s)
