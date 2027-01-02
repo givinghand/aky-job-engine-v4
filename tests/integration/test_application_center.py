@@ -41,6 +41,12 @@ def test_every_prepared_posting_gets_a_checked_letter_and_the_pack_can_be_made_a
         assert v["letter_info"]["errors"] == [] and 0 < v["letter_info"]["score"] <= 100
         assert v["letter_text"].startswith("Dear Hiring Team,") and "<" not in v["letter_text"]
         assert len(v["letter_text"].split()) > 200 and v["letter_short"]
+    page = enrich.numbers(conn)
+    assert (
+        page["letters"] == page["cv"] > 0
+        and page["letters_refused"] == 0
+        and sum(page["category"].values()) == page["open"]
+    )
     assert packs.check(conn, settings, store) == {"SAME_FILES": built}
     assert enrich.run(conn, settings, store)["letters"] == 0
     assert (
